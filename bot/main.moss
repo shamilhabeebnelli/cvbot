@@ -1,0 +1,176 @@
+module main;
+
+import "./chat.moss" as chat;
+import "./flow.moss" as flow;
+
+let bot_token = env("BOT_TOKEN");
+let sessions = {};
+let started = clock();
+
+fn session_for(chat_id: number) -> any {
+  let key = str(chat_id);
+  if (!has(sessions, key)) {
+    let state = flow.new_state();
+    sessions[key] = flow.greet(state);
+  }
+  return sessions[key];
+}
+
+fn deliver(token: string, chat_id: number, state) {
+  for (item in state.outbox) {
+    let sent: any = nil;
+    if (len(item.buttons) > 0) {
+      sent = chat.send_buttons(token, chat_id, item.text, item.buttons);
+    } else {
+      sent = chat.send_text(token, chat_id, item.text);
+    }
+    if (is_err(sent)) {
+      print "send failed for chat " + str(chat_id) + ": " + error_of(sent);
+    }
+  }
+  state.outbox = [];
+  for (file in state.files) {
+    let sent: any = nil;
+    if (file.binary) {
+      sent = chat.send_document_bytes(token, chat_id, file.name, file.mime, file.body, caption_of(state));
+    } else {
+      sent = chat.send_document(token, chat_id, file.name, file.mime, file.body, caption_of(state));
+    }
+    if (is_err(sent)) {
+      print "document failed for chat " + str(chat_id) + ": " + error_of(sent);
+    }
+  }
+  state.files = [];
+  return nil;
+}
+
+fn caption_of(state) -> string {
+  if (state.report == nil) {
+    return "Single column, plain headings, no tables and no images, so applicant tracking systems read it as text.";
+  }
+  if (len(state.report.matched) > 0) {
+    return "Single column, plain headings, no tables and no images. Put first for this job: " + join(state.report.matched, ", ") + ".";
+  }
+  return "Single column, plain headings, no tables and no images, so applicant tracking systems read it as text.";
+}
+
+fn on_message(token: string, message) {
+  let peer = message.chat;
+  if (peer == nil) {
+    return;
+  }
+  if (type(message.date) == "number" and message.date < started - 60) {
+    return;
+  }
+  if (message.document != nil) {
+    on_document(token, peer.id, message.document);
+    return nil;
+  }
+  if (message.photo != nil) {
+    chat.send_text(token, peer.id, "That is a picture, so there is no text to read out of it. Send the CV as text, or send /new and answer the questions.");
+    return nil;
+  }
+  let text = message.text;
+  if (text == nil) {
+    chat.send_text(token, peer.id, "Send text. Send /help for the commands.");
+    return;
+  }
+  let state = session_for(peer.id);
+  state = flow.on_text(state, text);
+  deliver(token, peer.id, state);
+  return nil;
+}
+
+fn ends_with(text: string, suffix: string) -> boolean {
+  if (len(suffix) > len(text)) {
+    return false;
+  }
+  return slice(text, len(text) - len(suffix), len(text)) == suffix;
+}
+
+fn on_document(token: string, chat_id: number, document) {
+  let name = document.file_name;
+  if (name == nil) {
+    name = "";
+  }
+  let key = lower(name);
+  let readable = ends_with(key, ".txt") or ends_with(key, ".md") or ends_with(key, ".csv");
+  if (!readable) {
+    chat.send_text(token, chat_id, "I can open a .txt file. A PDF or a DOCX keeps its text packed and compressed inside, and the language I am written in has no decompressor yet, so I cannot pull the text out of one. Paste the text of the CV in a message instead, or send /new and answer the questions.");
+    return nil;
+  }
+  let got = chat.get_file(token, document.file_id);
+  if (is_err(got)) {
+    chat.send_text(token, chat_id, "Telegram would not hand me the file: " + error_of(got));
+    return nil;
+  }
+  let fetched = chat.download(token, unwrap(got).file_path);
+  if (is_err(fetched)) {
+    chat.send_text(token, chat_id, "The download failed: " + error_of(fetched));
+    return nil;
+  }
+  let text = bytes_text(unwrap(fetched).body);
+  if (is_err(text)) {
+    chat.send_text(token, chat_id, "That file is not plain text, so I cannot read it. Paste the text instead.");
+    return nil;
+  }
+  let state = session_for(chat_id);
+  if (state.step != "paste") {
+    state = flow.on_text(state, "/old");
+  }
+  state = flow.on_text(state, unwrap(text));
+  deliver(token, chat_id, state);
+  return nil;
+}
+
+fn on_callback(token: string, query) {
+  let chat_id = 0;
+  if (query.message != nil) {
+    chat_id = query.message.chat.id;
+  }
+  if (chat_id == 0) {
+    return;
+  }
+  chat.answer_button(token, str(query.id), "");
+  let state = session_for(chat_id);
+  state = flow.on_button(state, query.data);
+  deliver(token, chat_id, state);
+  return nil;
+}
+
+fn handle(token: string, update) {
+  if (update.message != nil) {
+    on_message(token, update.message);
+  }
+  if (update.callback_query != nil) {
+    on_callback(token, update.callback_query);
+  }
+  return nil;
+}
+
+if (bot_token == nil) {
+  print "set BOT_TOKEN to the token @BotFather gave you, then start again";
+} else {
+  print "listening";
+  let offset = 0;
+  let failures = 0;
+  while (true) {
+    let round = chat.get_updates(bot_token, offset, 25);
+    if (is_err(round)) {
+      failures = failures + 1;
+      print "poll failed: " + error_of(round);
+      let wait = 2000 * failures;
+      if (wait > 20000) {
+        wait = 20000;
+      }
+      sleep(wait);
+    } else {
+      failures = 0;
+      let updates = unwrap(round);
+      for (update in updates) {
+        offset = update.update_id + 1;
+        handle(bot_token, update);
+      }
+    }
+  }
+}

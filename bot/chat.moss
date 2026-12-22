@@ -1,0 +1,113 @@
+module chat;
+
+import "../../moss/lib/telegram.moss" as telegram;
+
+export fn base() -> string {
+  return telegram.api_base();
+}
+
+export fn send_text(token: string, chat_id: number, text: string) -> result<any> {
+  return telegram.call(token, "sendMessage", { chat_id: chat_id, text: text });
+}
+
+export fn send_buttons(token: string, chat_id: number, text: string, buttons: list<any>) -> result<any> {
+  let rows = [];
+  let row = [];
+  for (button in buttons) {
+    push(row, { text: button.label, callback_data: button.data });
+  }
+  push(rows, row);
+  return telegram.call(token, "sendMessage", {
+    chat_id: chat_id,
+    text: text,
+    reply_markup: { inline_keyboard: rows }
+  });
+}
+
+export fn answer_button(token: string, callback_id: string, text: string) -> result<any> {
+  return telegram.call(token, "answerCallbackQuery", { callback_query_id: callback_id, text: text });
+}
+
+export fn edit_text(token: string, chat_id: number, message_id: number, text: string) -> result<any> {
+  return telegram.call(token, "editMessageText", { chat_id: chat_id, message_id: message_id, text: text });
+}
+
+export fn get_updates(token: string, offset: number, wait_seconds: number) -> result<any> {
+  return telegram.call(token, "getUpdates", {
+    offset: offset,
+    timeout: wait_seconds,
+    allowed_updates: ["message", "callback_query"]
+  });
+}
+
+export fn send_document(token: string, chat_id: number, file_name: string, mime: string, body: string, caption: string) -> result<any> {
+  let boundary = "cvbot" + str(floor(clock()));
+  let payload = "--" + boundary + "\r\n";
+  payload = payload + "Content-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + str(chat_id) + "\r\n";
+  if (len(caption) > 0) {
+    payload = payload + "--" + boundary + "\r\n";
+    payload = payload + "Content-Disposition: form-data; name=\"caption\"\r\n\r\n" + caption + "\r\n";
+  }
+  payload = payload + "--" + boundary + "\r\n";
+  payload = payload + "Content-Disposition: form-data; name=\"document\"; filename=\"" + file_name + "\"\r\n";
+  payload = payload + "Content-Type: " + mime + "\r\n\r\n";
+  payload = payload + body + "\r\n";
+  payload = payload + "--" + boundary + "--\r\n";
+  let url = base() + "/bot" + token + "/sendDocument";
+  let reply = http_post(url, payload, { "content-type": "multipart/form-data; boundary=" + boundary });
+  if (is_err(reply)) {
+    return reply;
+  }
+  let answer = unwrap(reply);
+  let parsed = parse_json(answer.body);
+  if (is_err(parsed)) {
+    return err("telegram answered with something that is not json");
+  }
+  let data = unwrap(parsed);
+  if (data.ok != true) {
+    return err("telegram said: " + str(data.description));
+  }
+  return ok(data.result);
+}
+
+export fn get_file(token: string, file_id: string) -> result<any> {
+  return telegram.call(token, "getFile", { file_id: file_id });
+}
+
+export fn download(token: string, file_path: string) -> result<any> {
+  return http_get_bytes(base() + "/file/bot" + token + "/" + file_path, {});
+}
+
+export fn send_document_bytes(token: string, chat_id: number, file_name: string, mime: string, data: any, caption: string) -> result<any> {
+  let boundary = "cvbot" + str(floor(clock()));
+  let head = "--" + boundary + "\r\n";
+  head = head + "Content-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + str(chat_id) + "\r\n";
+  if (len(caption) > 0) {
+    head = head + "--" + boundary + "\r\n";
+    head = head + "Content-Disposition: form-data; name=\"caption\"\r\n\r\n" + caption + "\r\n";
+  }
+  head = head + "--" + boundary + "\r\n";
+  head = head + "Content-Disposition: form-data; name=\"document\"; filename=\"" + file_name + "\"\r\n";
+  head = head + "Content-Type: " + mime + "\r\n\r\n";
+  let tail = "\r\n--" + boundary + "--\r\n";
+  let payload = bytes_join([bytes_from_text(head), data, bytes_from_text(tail)]);
+  let url = base() + "/bot" + token + "/sendDocument";
+  let reply = http_post_bytes(url, { "content-type": "multipart/form-data; boundary=" + boundary }, payload);
+  if (is_err(reply)) {
+    return reply;
+  }
+  let answer = unwrap(reply);
+  let decoded = bytes_text(answer.body);
+  if (is_err(decoded)) {
+    return err("telegram answered with bytes that are not text");
+  }
+  let parsed = parse_json(unwrap(decoded));
+  if (is_err(parsed)) {
+    return err("telegram answered with something that is not json");
+  }
+  let body = unwrap(parsed);
+  if (body.ok != true) {
+    return err("telegram said: " + str(body.description));
+  }
+  return ok(body.result);
+}

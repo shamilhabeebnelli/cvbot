@@ -1,0 +1,543 @@
+module flow;
+
+import "../cv/model.moss" as model;
+import "../cv/parse.moss" as parse;
+import "../cv/tailor.moss" as tailor;
+import "../cv/pdf.moss" as pdf;
+import "../cv/docx.moss" as docx;
+import "../cv/ats.moss" as ats;
+
+let help_text = "I build a CV that applicant tracking systems can read, and send it back as a PDF.\n\n/new build one from questions\n/old rebuild the CV you already have\n/skip leave this question out\n/done finish the list you are on\n/finish build the CV now\n/cancel start again\n\nIn a job line, separate the parts with a bar: Sales Executive | Metro Electronics | Mar 2021 - Present";
+
+export fn new_state() -> map<any> {
+  return { step: "start", cv: model.empty(), draft: {}, education: {}, job: "", outbox: [], files: [], report: nil, notes: [] };
+}
+
+fn say(state, text: string) {
+  push(state.outbox, { text: text, buttons: [] });
+  return nil;
+}
+
+fn ask(state, text: string, buttons) {
+  push(state.outbox, { text: text, buttons: buttons });
+  return nil;
+}
+
+fn skip_button() -> list<any> {
+  return [{ label: "Skip", data: "skip" }];
+}
+
+export fn greet(state) {
+  state.step = "start";
+  say(state, "I turn your details into a CV that applicant tracking systems can read: one column, plain headings, no tables, no images, real text. You get it back as a PDF.");
+  ask(state, "Start from scratch, or rebuild a CV you already have?", [
+    { label: "New CV", data: "new" },
+    { label: "My old CV", data: "paste" }
+  ]);
+  return state;
+}
+
+fn prompt(state) {
+  if (state.step == "name") {
+    ask(state, "What is your full name?", []);
+  }
+  if (state.step == "role") {
+    ask(state, "Which role are you going for?", skip_button());
+  }
+  if (state.step == "email") {
+    ask(state, "Your email address?", skip_button());
+  }
+  if (state.step == "phone") {
+    ask(state, "Your phone number?", skip_button());
+  }
+  if (state.step == "city") {
+    ask(state, "City and country?", skip_button());
+  }
+  if (state.step == "link") {
+    ask(state, "A portfolio, LinkedIn or GitHub link?", skip_button());
+  }
+  if (state.step == "summary") {
+    ask(state, "Two lines about your work, in your own words. This sits at the top under Summary.", skip_button());
+  }
+  if (state.step == "exp_title") {
+    ask(state, "Your most recent job on one line: title | company | dates. For example, Sales Executive | Metro Electronics | Mar 2021 - Present", skip_button());
+  }
+  if (state.step == "exp_bullets") {
+    let where = state.draft.company;
+    if (len(where) == 0) {
+      where = "that job";
+    }
+    ask(state, "What did you do at " + where + "? One line per point, as many as you like. Send /done when you finish.", []);
+  }
+  if (state.step == "exp_more") {
+    ask(state, "Another job? Send it the same way, or /done.", []);
+  }
+  if (state.step == "edu") {
+    ask(state, "Education on one line: course | institution | years. For example, BCom | Calicut University | 2015 - 2018", skip_button());
+  }
+  if (state.step == "edu_more") {
+    ask(state, "Another course or school? Send it, or /done.", []);
+  }
+  if (state.step == "skills") {
+    ask(state, "Your skills, separated by commas. Tools, systems and languages all count.", skip_button());
+  }
+  if (state.step == "proj") {
+    ask(state, "A project worth showing, on one line: name | link | what it does. Or skip.", skip_button());
+  }
+  if (state.step == "proj_more") {
+    ask(state, "Another project? Send it, or /done.", []);
+  }
+  if (state.step == "tailor") {
+    ask(state, "Paste the job description, or send the job link, and I will put the skills it asks for first. Send /finish to build it as it is.", [
+      { label: "Build now", data: "finish" }
+    ]);
+  }
+  return state;
+}
+
+fn go(state, step: string) {
+  state.step = step;
+  return prompt(state);
+}
+
+export fn on_text(state, text: string) {
+  let clean = trim(text);
+  if (clean == "/start" or clean == "/new") {
+    state.cv = model.empty();
+    state.draft = {};
+    state.education = {};
+    state.job = "";
+    state.report = nil;
+    state.notes = [];
+    return go(state, "name");
+  }
+  if (clean == "/old") {
+    state.step = "paste";
+    say(state, "Send the text of your old CV as one message. I keep what I can read and rebuild it in the safe layout.");
+    say(state, "A .txt file works. A PDF or a DOCX keeps its text compressed inside, and the language I am written in has no decompressor yet, so paste the text and the result is the same.");
+    return state;
+  }
+  if (clean == "/help") {
+    say(state, help_text);
+    return state;
+  }
+  if (clean == "/cancel") {
+    state.outbox = [];
+    state.cv = model.empty();
+    state.draft = {};
+    state.job = "";
+    return greet(state);
+  }
+  if (state.step == "start") {
+    say(state, "Pick New CV or My old CV first.");
+    return state;
+  }
+  if (state.step == "paste") {
+    return from_paste(state, text);
+  }
+  if (clean == "/skip") {
+    return skip(state);
+  }
+  if (state.step == "name") {
+    state.cv.name = clean;
+    return go(state, "role");
+  }
+  if (state.step == "role") {
+    state.cv.role = clean;
+    return go(state, "email");
+  }
+  if (state.step == "email") {
+    state.cv.email = clean;
+    return go(state, "phone");
+  }
+  if (state.step == "phone") {
+    state.cv.phone = clean;
+    return go(state, "city");
+  }
+  if (state.step == "city") {
+    state.cv.city = clean;
+    return go(state, "link");
+  }
+  if (state.step == "link") {
+    state.cv.link = clean;
+    return go(state, "summary");
+  }
+  if (state.step == "summary") {
+    state.cv.summary = clean;
+    return go(state, "exp_title");
+  }
+  if (state.step == "exp_title") {
+    state.draft = job_line(clean);
+    return go(state, "exp_bullets");
+  }
+  if (state.step == "exp_bullets") {
+    if (clean == "/done") {
+      commit_job(state);
+      return go(state, "exp_more");
+    }
+    for (line in parse.lines_of(text)) {
+      push(state.draft.bullets, parse.bullet_of(line));
+    }
+    return state;
+  }
+  if (state.step == "exp_more") {
+    if (clean == "/done") {
+      return go(state, "edu");
+    }
+    state.draft = job_line(clean);
+    return go(state, "exp_bullets");
+  }
+  if (state.step == "edu") {
+    push(state.cv.education, education_line(clean));
+    return go(state, "edu_more");
+  }
+  if (state.step == "edu_more") {
+    if (clean == "/done") {
+      return go(state, "skills");
+    }
+    push(state.cv.education, education_line(clean));
+    return go(state, "edu_more");
+  }
+  if (state.step == "skills") {
+    state.cv.skills = skill_list(clean);
+    return go(state, "proj");
+  }
+  if (state.step == "proj") {
+    push(state.cv.projects, project_line(clean));
+    return go(state, "proj_more");
+  }
+  if (state.step == "proj_more") {
+    if (clean == "/done") {
+      return go(state, "tailor");
+    }
+    push(state.cv.projects, project_line(clean));
+    return go(state, "proj_more");
+  }
+  if (state.step == "tailor") {
+    if (clean == "/finish" or clean == "/build") {
+      return finish(state);
+    }
+    return with_job(state, text);
+  }
+  say(state, "Send /start to begin.");
+  return state;
+}
+
+fn skip(state) {
+  if (state.step == "name") {
+    say(state, "I need a name to put at the top. Send it when you are ready.");
+    return state;
+  }
+  if (state.step == "role") {
+    return go(state, "email");
+  }
+  if (state.step == "email") {
+    return go(state, "phone");
+  }
+  if (state.step == "phone") {
+    return go(state, "city");
+  }
+  if (state.step == "city") {
+    return go(state, "link");
+  }
+  if (state.step == "link") {
+    return go(state, "summary");
+  }
+  if (state.step == "summary") {
+    return go(state, "exp_title");
+  }
+  if (state.step == "exp_title") {
+    return go(state, "edu");
+  }
+  if (state.step == "edu") {
+    return go(state, "skills");
+  }
+  if (state.step == "skills") {
+    return go(state, "proj");
+  }
+  if (state.step == "proj") {
+    return go(state, "proj_more");
+  }
+  return state;
+}
+
+export fn on_button(state, data: string) {
+  if (data == "new") {
+    state.cv = model.empty();
+    state.draft = {};
+    state.job = "";
+    return go(state, "name");
+  }
+  if (data == "paste") {
+    state.step = "paste";
+    say(state, "Send the text of your old CV as one message and I will rebuild it.");
+    say(state, "A .txt file works. A PDF or a DOCX keeps its text compressed inside, and the language I am written in has no decompressor yet, so paste the text instead.");
+    return state;
+  }
+  if (data == "skip") {
+    return skip(state);
+  }
+  if (data == "finish") {
+    return finish(state);
+  }
+  if (data == "help") {
+    say(state, help_text);
+    return state;
+  }
+  return state;
+}
+
+fn job_line(line: string) -> map<any> {
+  let parts = split_fields(line);
+  let job = { title: "", company: "", dates: "", bullets: [] };
+  if (len(parts) > 0) {
+    job.title = parts[0];
+  }
+  if (len(parts) > 1) {
+    job.company = parts[1];
+  }
+  if (len(parts) > 2) {
+    job.dates = join_from(parts, 2);
+  }
+  return job;
+}
+
+fn education_line(line: string) -> map<any> {
+  let parts = split_fields(line);
+  let item = { course: "", school: "", dates: "" };
+  if (len(parts) > 0) {
+    item.course = parts[0];
+  }
+  if (len(parts) > 1) {
+    item.school = parts[1];
+  }
+  if (len(parts) > 2) {
+    item.dates = join_from(parts, 2);
+  }
+  return item;
+}
+
+fn project_line(line: string) -> map<any> {
+  let parts = split_fields(line);
+  let project = { name: "", detail: "", link: "" };
+  if (len(parts) > 0) {
+    project.name = parts[0];
+  }
+  if (len(parts) > 1) {
+    if (contains(parts[1], ".") and !contains(parts[1], " ")) {
+      project.link = parts[1];
+      project.detail = join_from(parts, 2);
+    } else {
+      project.detail = join_from(parts, 1);
+    }
+  }
+  return project;
+}
+
+fn split_fields(line: string) -> list<string> {
+  let raw = [];
+  if (contains(line, "|")) {
+    raw = split(line, "|");
+  } else {
+    if (contains(line, " at ")) {
+      raw = split(line, " at ");
+    } else {
+      push(raw, line);
+    }
+  }
+  let out = [];
+  for (part in raw) {
+    let clean = trim(part);
+    if (len(clean) > 0) {
+      push(out, clean);
+    }
+  }
+  return out;
+}
+
+fn join_from(parts, start: number) -> string {
+  let out = [];
+  for (i in start..len(parts)) {
+    push(out, parts[i]);
+  }
+  return join(out, " | ");
+}
+
+fn skill_list(text: string) -> list<string> {
+  let cleaned = replace(replace(text, ";", ","), "|", ",");
+  let out = [];
+  for (piece in split(cleaned, ",")) {
+    let clean = trim(piece);
+    if (len(clean) > 0) {
+      push(out, clean);
+    }
+  }
+  return out;
+}
+
+fn commit_job(state) {
+  if (len(state.draft.title) > 0 or len(state.draft.company) > 0) {
+    push(state.cv.experience, state.draft);
+  }
+  state.draft = {};
+  return nil;
+}
+
+fn from_paste(state, text: string) {
+  let parsed = parse.parse_text(text);
+  state.cv = parsed.cv;
+  state.notes = parsed.notes;
+  say(state, "Read " + str(parsed.lines) + " lines: " + summary_of(state.cv));
+  if (len(parsed.notes) > 0) {
+    say(state, "Gaps I found: " + join(parsed.notes, ", ") + ". You can send /finish to build what is here, or /start to answer the questions instead.");
+  }
+  state.step = "tailor";
+  return prompt(state);
+}
+
+export fn summary_of(cv) -> string {
+  let bits = [];
+  if (len(cv.name) > 0) {
+    push(bits, cv.name);
+  }
+  if (len(cv.experience) > 0) {
+    push(bits, str(len(cv.experience)) + " job");
+  }
+  if (len(cv.education) > 0) {
+    push(bits, str(len(cv.education)) + " education");
+  }
+  if (len(cv.skills) > 0) {
+    push(bits, str(len(cv.skills)) + " skills");
+  }
+  if (len(cv.projects) > 0) {
+    push(bits, str(len(cv.projects)) + " projects");
+  }
+  return join(bits, ", ");
+}
+
+fn with_job(state, text: string) {
+  let description = text;
+  if (parse.starts_with(lower(trim(text)), "http")) {
+    let fetched = http_get(trim(text), { "user-agent": "Mozilla/5.0" });
+    if (is_err(fetched)) {
+      say(state, "I could not open that link. Paste the description text instead.");
+      return state;
+    }
+    description = plain_from_html(unwrap(fetched).body);
+  }
+  state.job = description;
+  state.cv.skills = tailor.order_skills(state.cv.skills, description);
+  let found = tailor.matched(state.cv, description);
+  let gaps = tailor.missing(state.cv, description, 8);
+  state.report = { matched: found, gaps: gaps, title: tailor.job_title(description) };
+  if (len(found) > 0) {
+    say(state, "Skills the job asks for that you already have: " + join(found, ", ") + ". I put them first.");
+  }
+  if (len(gaps) > 0) {
+    say(state, "Words the job uses that your CV does not: " + join(gaps, ", ") + ". Add only the ones that are true for you.");
+  }
+  return finish(state);
+}
+
+export fn plain_from_html(html: string) -> string {
+  let out = "";
+  let inside = false;
+  for (i in 0..len(html)) {
+    let letter = html[i];
+    if (letter == "<") {
+      inside = true;
+      out = out + " ";
+    } else {
+      if (letter == ">") {
+        inside = false;
+      } else {
+        if (!inside) {
+          out = out + letter;
+        }
+      }
+    }
+  }
+  out = replace(out, "&amp;", "&");
+  out = replace(out, "&lt;", "<");
+  out = replace(out, "&gt;", ">");
+  out = replace(out, "&quot;", "\"");
+  out = replace(out, "&#39;", "'");
+  out = replace(out, "&nbsp;", " ");
+  return out;
+}
+
+export fn finish(state) {
+  let cv = state.cv;
+  let gaps = model.missing(cv);
+  if (len(gaps) > 0) {
+    say(state, "I still need the " + join(gaps, " and ") + " before I can build it. Send /start to go through it again.");
+    state.step = "start";
+    return state;
+  }
+  let blocks = model.blocks(cv);
+  let built = pdf.build(blocks);
+  let issues = ats.check(built.text, built.pages, blocks);
+  if (len(issues) > 0) {
+    say(state, "The layout check failed, so I am not sending it: " + join(issues, "; ") + ".");
+    return state;
+  }
+  let base = file_name(cv);
+  let files = [{ name: base + ".pdf", mime: "application/pdf", body: built.text, binary: false }];
+  let word = docx.build(blocks);
+  if (is_ok(word)) {
+    push(files, { name: base + ".docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", body: unwrap(word).data, binary: true });
+  } else {
+    say(state, "The Word file did not build (" + error_of(word) + "), so you get the PDF only.");
+  }
+  state.files = files;
+  state.step = "start";
+  say(state, "Done. Read every line before you send it to anyone.");
+  return state;
+}
+
+fn file_name(cv) -> string {
+  let words = split(trim(cv.name), " ");
+  let kept = [];
+  for (word in words) {
+    let clean = "";
+    for (i in 0..len(word)) {
+      let code = letter_code(word[i]);
+      if ((code >= 65 and code <= 90) or (code >= 97 and code <= 122) or (code >= 48 and code <= 57)) {
+        clean = clean + word[i];
+      }
+    }
+    if (len(clean) > 0 and len(kept) < 4) {
+      push(kept, clean);
+    }
+  }
+  if (len(kept) == 0) {
+    return "CV";
+  }
+  return join(kept, "_") + "_CV";
+}
+
+fn letter_code(letter: string) -> number {
+  let source = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+  for (i in 0..len(source)) {
+    if (source[i] == letter) {
+      return i + 32;
+    }
+  }
+  return -1;
+}
+
+fn caption_for(cv, pages: number, report) -> string {
+  let lines = [];
+  push(lines, "Your CV, ready to send.");
+  if (pages == 1) {
+    push(lines, "One page, single column, plain headings, no tables and no images, so applicant tracking systems read it as text.");
+  } else {
+    push(lines, "Two pages, single column, plain headings, no tables and no images, so applicant tracking systems read it as text.");
+  }
+  if (report != nil) {
+    if (len(report.matched) > 0) {
+      push(lines, "Put first for this job: " + join(report.matched, ", ") + ".");
+    }
+  }
+  return join(lines, "\n");
+}
