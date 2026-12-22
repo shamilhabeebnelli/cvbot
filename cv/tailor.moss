@@ -1,0 +1,221 @@
+module tailor;
+
+import "./model.moss" as model;
+
+let stopwords = [
+  "the", "and", "for", "with", "that", "this", "you", "your", "our", "are", "will",
+  "have", "has", "from", "they", "their", "them", "who", "what", "when", "where",
+  "which", "while", "into", "over", "under", "about", "across", "also", "been",
+  "being", "can", "could", "should", "would", "must", "may", "might", "not", "but",
+  "all", "any", "each", "other", "some", "such", "than", "then", "there", "these",
+  "those", "was", "were", "his", "her", "its", "it", "as", "at", "by", "in", "of",
+  "on", "or", "to", "is", "be", "we", "a", "an", "job", "role", "work", "working",
+  "team", "teams", "candidate", "candidates", "apply", "applicants", "company",
+  "responsibilities", "requirements", "description", "position", "experience",
+  "years", "year", "good", "strong", "excellent", "ability", "able", "plus",
+  "preferred", "required", "must", "need", "needs", "looking", "join", "us", "our"
+];
+
+fn normal(text: string) -> string {
+  let out = lower(text);
+  out = replace(out, ",", " ");
+  out = replace(out, ".", " ");
+  out = replace(out, ";", " ");
+  out = replace(out, ":", " ");
+  out = replace(out, "(", " ");
+  out = replace(out, ")", " ");
+  out = replace(out, "/", " ");
+  out = replace(out, "-", " ");
+  out = replace(out, "\n", " ");
+  out = replace(out, "\t", " ");
+  out = replace(out, "\r", " ");
+  out = replace(out, "|", " ");
+  out = replace(out, "\"", " ");
+  out = replace(out, "'", " ");
+  return out;
+}
+
+export fn words(text: string) -> list<string> {
+  let out = [];
+  for (word in split(normal(text), " ")) {
+    let clean = trim(word);
+    if (len(clean) >= 3) {
+      push(out, clean);
+    }
+  }
+  return out;
+}
+
+fn is_stopword(word: string) -> boolean {
+  for (stop in stopwords) {
+    if (word == stop) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn numeric(word: string) -> boolean {
+  let digits = "0123456789";
+  for (i in 0..len(word)) {
+    if (!contains(digits, word[i])) {
+      return false;
+    }
+  }
+  return len(word) > 0;
+}
+
+export fn job_title(text: string) -> string {
+  for (line in split(replace(text, "\r", ""), "\n")) {
+    let clean = trim(line);
+    if (len(clean) < 4 or contains(lower(clean), "http")) {
+      continue;
+    }
+    if (len(clean) > 70) {
+      let cut = slice(clean, 0, 70);
+      if (contains(cut, ".")) {
+        cut = slice(cut, 0, index_of(cut, "."));
+      } else {
+        let pieces = split(cut, " ");
+        pop(pieces);
+        cut = join(pieces, " ");
+      }
+      clean = trim(cut);
+    }
+    return clean;
+  }
+  return "";
+}
+
+fn index_of(text: string, mark: string) -> number {
+  let limit = len(text) - len(mark);
+  if (limit < 0) {
+    return -1;
+  }
+  for (i in 0..limit + 1) {
+    if (slice(text, i, i + len(mark)) == mark) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+export fn counts(text: string) -> map<any> {
+  let table = {};
+  for (word in words(text)) {
+    if (is_stopword(word) or numeric(word)) {
+      continue;
+    }
+    if (has(table, word)) {
+      table[word] = table[word] + 1;
+    } else {
+      table[word] = 1;
+    }
+  }
+  return table;
+}
+
+fn mentions(skill: string, table) -> boolean {
+  let key = lower(skill);
+  if (has(table, key)) {
+    return true;
+  }
+  for (word in keys(table)) {
+    if (len(word) >= 4 and (contains(key, word) or contains(word, key))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export fn order_skills(skills, description: string) -> list<string> {
+  let key = lower(description);
+  let ranked = [];
+  let rest = [];
+  let order = 0;
+  for (skill in skills) {
+    let spot = first_position(skill, key);
+    if (spot >= 0) {
+      push(ranked, { skill: skill, spot: spot, order: order });
+    } else {
+      push(rest, skill);
+    }
+    order = order + 1;
+  }
+  let sorted = [];
+  while (len(ranked) > 0) {
+    let best = 0;
+    for (i in 0..len(ranked)) {
+      if (ranked[i].spot < ranked[best].spot or (ranked[i].spot == ranked[best].spot and ranked[i].order < ranked[best].order)) {
+        best = i;
+      }
+    }
+    push(sorted, ranked[best].skill);
+    let left = [];
+    for (i in 0..len(ranked)) {
+      if (i != best) {
+        push(left, ranked[i]);
+      }
+    }
+    ranked = left;
+  }
+  let out = [];
+  for (skill in sorted) {
+    push(out, skill);
+  }
+  for (skill in rest) {
+    push(out, skill);
+  }
+  return out;
+}
+
+fn first_position(skill: string, key: string) -> number {
+  let wanted = lower(skill);
+  if (contains(key, wanted)) {
+    return index_of(key, wanted);
+  }
+  let spot = -1;
+  for (word in split(key, " ")) {
+    let clean = trim(word);
+    if (len(clean) >= 4 and (contains(clean, wanted) or contains(wanted, clean))) {
+      let at = index_of(key, clean);
+      if (spot < 0 or at < spot) {
+        spot = at;
+      }
+    }
+  }
+  return spot;
+}
+
+
+export fn missing(cv, description: string, limit: number) -> list<string> {
+  let table = counts(description);
+  let own = counts(model.plain_text(cv));
+  let found = [];
+  for (word in keys(table)) {
+    if (len(word) < 4 or has(own, word) or is_stopword(word)) {
+      continue;
+    }
+    push(found, { word: word, hits: table[word] });
+  }
+  let sorted = sort(found);
+  let out = [];
+  let index = 0;
+  let last = len(sorted) - 1;
+  while (index < len(sorted) and index < limit) {
+    push(out, sorted[last - index].word);
+    index = index + 1;
+  }
+  return out;
+}
+
+export fn matched(cv, description: string) -> list<string> {
+  let table = counts(description);
+  let out = [];
+  for (skill in cv.skills) {
+    if (mentions(skill, table)) {
+      push(out, skill);
+    }
+  }
+  return out;
+}

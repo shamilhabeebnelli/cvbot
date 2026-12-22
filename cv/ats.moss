@@ -1,0 +1,55 @@
+module ats;
+
+import "./model.moss" as model;
+
+export fn check(text: string, pages: number, blocks) -> list<string> {
+  let issues = [];
+  if (len(text) < 400) {
+    push(issues, "the document came out too short to be a CV");
+  }
+  if (pages > 2) {
+    push(issues, "the CV runs to " + str(pages) + " pages, so the layout needs trimming");
+  }
+  if (contains(text, "/Image")) {
+    push(issues, "the document carries an image");
+  }
+  if (contains(text, "/Annots")) {
+    push(issues, "the document carries an annotation");
+  }
+  if (contains(text, " re\n")) {
+    push(issues, "the document draws a rectangle, which some parsers read as a table");
+  }
+  if (contains(text, "BT /F1") == false and contains(text, "BT /F2") == false) {
+    push(issues, "the document has no text layer");
+  }
+  for (i in 0..len(text)) {
+    if (!is_printable(text[i])) {
+      push(issues, "the document carries a character outside plain ascii");
+      break;
+    }
+  }
+  for (block in blocks) {
+    if (block.kind == "heading" and !contains(text, block.text)) {
+      push(issues, "the heading " + block.text + " is missing from the document");
+    }
+  }
+  return issues;
+}
+
+fn is_printable(letter: string) -> boolean {
+  let code = char_code(letter);
+  return code == 10 or (code >= 32 and code <= 126);
+}
+
+fn char_code(letter: string) -> number {
+  let source = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+  for (i in 0..len(source)) {
+    if (source[i] == letter) {
+      return i + 32;
+    }
+  }
+  if (letter == "\n") {
+    return 10;
+  }
+  return -1;
+}
