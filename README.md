@@ -74,16 +74,16 @@ Measured on a 1-page CV: a text PDF 0.5 s, a scan 5.2 s, a photographed page 2.5
 
 ## Running it
 
-You need Node 20 or newer and a checkout of moss that carries the bytes builtins, the `run` builtin and gives test cases a host with file access (commit `33f8d85`).
+You need Node 20 or newer and a checkout of moss that carries the bytes builtins, the `run` builtin and gives test cases a host with file access (commit `baffd84`).
 
 ```
 git clone https://github.com/shamilhabeebnelli/moss.git ../moss
-cd ../moss && git checkout 33f8d85
+cd ../moss && git checkout baffd84
 cd ../cvbot
 BOT_TOKEN=123:abc node ../moss/bin/moss.js bot/main.moss
 ```
 
-The image is built on the moss toolchain image, so the Dockerfile is short: a `FROM` on `ghcr.io/shamilhabeebnelli/moss` at a commit tag, an `apk` layer for tesseract and poppler, the app files, and `CMD ["bot/main.moss"]`. Bumping moss means changing that one tag. The app stays at `/app/cvbot` and not at `/app`, on purpose: `bot/chat.moss` imports `../../moss/lib/telegram.moss`, which only resolves when the app sits beside the toolchain's `/app/moss`. Do not tidy that back to `COPY . .`. The OCR packages add 67 MB installed and 28 MB to download on top of the base image: `tesseract-ocr`, `tesseract-ocr-data-eng` (22 MB of it), `tesseract-ocr-data-mal` (5.7 MB) and `poppler-utils`, sharing cairo, freetype, tiff and libpng with each other.
+The image pulls moss as a tarball at a pinned commit, so no registry and no git are needed: an `ARG MOSS_SHA`, one `wget | tar` into `/app/moss`, an `apk` layer for tesseract and poppler, the app files, and `CMD ["node", "/app/moss/bin/moss.js", "bot/main.moss"]`. Bumping moss means changing that one sha. moss also builds a toolchain image on GHCR; cvbot does not use it yet. The app stays at `/app/cvbot` and not at `/app`, on purpose: `bot/chat.moss` imports `../../moss/lib/telegram.moss`, which only resolves when the app sits beside the toolchain's `/app/moss`. Do not tidy that back to `COPY . .`. The OCR packages add 67 MB installed and 28 MB to download on top of the base image: `tesseract-ocr`, `tesseract-ocr-data-eng` (22 MB of it), `tesseract-ocr-data-mal` (5.7 MB) and `poppler-utils`, sharing cairo, freetype, tiff and libpng with each other.
 
 The bot uses the Telegram Bot API, so a token from @BotFather is the only credential. Sessions live in a file, and so does the update offset, so a restart neither loses the answers nor takes the same document twice.
 

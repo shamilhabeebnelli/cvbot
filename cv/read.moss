@@ -3,6 +3,20 @@ module read;
 let deadline = 0;
 let expired = false;
 
+fn out_of_time() -> boolean {
+  if (deadline <= 0) {
+    return false;
+  }
+  if (expired) {
+    return true;
+  }
+  if (clock() > deadline) {
+    expired = true;
+    return true;
+  }
+  return false;
+}
+
 fn byte_at(codes, index: number) -> number {
   if (index < 0 or index >= len(codes)) {
     return -1;
@@ -93,11 +107,26 @@ fn find_until(codes, pattern, start: number, limit: number) -> number {
 fn find_from(codes, pattern, start: number) -> number {
   let limit = len(codes) - len(pattern);
   let i = start;
+  let since = 0;
   while (i <= limit) {
+    since = since + 1;
+    if (since >= 256) {
+      since = 0;
+      if (out_of_time()) {
+        return -1;
+      }
+    }
     let hit = true;
     let k = 0;
     let width = len(pattern);
     while (k < width) {
+      since = since + 1;
+      if (since >= 256) {
+        since = 0;
+        if (out_of_time()) {
+          return -1;
+        }
+      }
       if (codes[i + k] != pattern[k]) {
         hit = false;
         break;
@@ -239,7 +268,15 @@ fn read_string(content: string, start: number) -> map<any> {
   let parts = [];
   let i = start + 1;
   let depth = 1;
+  let since = 0;
   while (i < len(content)) {
+    since = since + 1;
+    if (since >= 256) {
+      since = 0;
+      if (out_of_time()) {
+        return { text: join(parts, ""), next: i };
+      }
+    }
     let letter = content[i];
     if (letter == "\\") {
       if (i + 1 >= len(content)) {
@@ -406,7 +443,15 @@ fn index_from(text: string, mark: string, start: number) -> number {
 export fn parse_cmap(text: string) -> map<any> {
   let table = {};
   let cursor = 0;
+  let since = 0;
   while (true) {
+    since = since + 1;
+    if (since >= 256) {
+      since = 0;
+      if (out_of_time()) {
+        return table;
+      }
+    }
     let start = index_from(text, "beginbfchar", cursor);
     if (start < 0) {
       break;
@@ -436,6 +481,13 @@ export fn parse_cmap(text: string) -> map<any> {
   }
   let range_cursor = 0;
   while (true) {
+    since = since + 1;
+    if (since >= 256) {
+      since = 0;
+      if (out_of_time()) {
+        return table;
+      }
+    }
     let start = index_from(text, "beginbfrange", range_cursor);
     if (start < 0) {
       break;
@@ -506,7 +558,15 @@ fn hex_text(hex: string, table) -> string {
     width = 2;
   }
   let i = 0;
+  let since = 0;
   while (i + width <= len(clean)) {
+    since = since + 1;
+    if (since >= 256) {
+      since = 0;
+      if (out_of_time()) {
+        return join(parts, "");
+      }
+    }
     let key = slice(clean, i, i + width);
     if (has(table, key)) {
       if (len(trim(table[key])) == 0) {
@@ -583,11 +643,26 @@ fn content_text_with_fonts(content: string, tables) -> string {
   let last_x = 0;
   let last_y = 0;
   let advance = 0;
+  let since = 0;
   while (i < len(content)) {
+    since = since + 1;
+    if (since >= 256) {
+      since = 0;
+      if (out_of_time()) {
+        return join(parts, "");
+      }
+    }
     let letter = content[i];
     if (letter == "-" or letter == "." or (letter >= "0" and letter <= "9")) {
       let from = i;
       while (i < len(content) and (content[i] == "-" or content[i] == "." or (content[i] >= "0" and content[i] <= "9"))) {
+        since = since + 1;
+        if (since >= 256) {
+          since = 0;
+          if (out_of_time()) {
+            return join(parts, "");
+          }
+        }
         i = i + 1;
       }
       let token = slice(content, from, i);
@@ -631,6 +706,13 @@ fn content_text_with_fonts(content: string, tables) -> string {
       let start = i + 1;
       let end = start;
       while (end < len(content) and (is_letter(content[end]) or (content[end] >= "0" and content[end] <= "9"))) {
+        since = since + 1;
+        if (since >= 256) {
+          since = 0;
+          if (out_of_time()) {
+            return join(parts, "");
+          }
+        }
         end = end + 1;
       }
       pending = slice(content, start, end);
@@ -644,6 +726,13 @@ fn content_text_with_fonts(content: string, tables) -> string {
     if (letter == "<" and i + 1 < len(content)) {
       let close = i + 1;
       while (close < len(content) and content[close] != ">") {
+        since = since + 1;
+        if (since >= 256) {
+          since = 0;
+          if (out_of_time()) {
+            return join(parts, "");
+          }
+        }
         close = close + 1;
       }
       if (pending == "ActualText") {
@@ -657,6 +746,13 @@ fn content_text_with_fonts(content: string, tables) -> string {
     if (is_letter(letter)) {
       let start = i;
       while (i < len(content) and is_letter(content[i])) {
+        since = since + 1;
+        if (since >= 256) {
+          since = 0;
+          if (out_of_time()) {
+            return join(parts, "");
+          }
+        }
         i = i + 1;
       }
       let word = slice(content, start, i);
@@ -731,7 +827,15 @@ export fn content_text(content: string) -> string {
 export fn content_text_with(content: string, table) -> string {
   let parts = [];
   let i = 0;
+  let since = 0;
   while (i < len(content)) {
+    since = since + 1;
+    if (since >= 256) {
+      since = 0;
+      if (out_of_time()) {
+        return join(parts, "");
+      }
+    }
     let letter = content[i];
     if (letter == "(") {
       let piece = read_string(content, i);
@@ -742,6 +846,13 @@ export fn content_text_with(content: string, table) -> string {
     if (letter == "<" and i + 1 < len(content) and content[i + 1] != "<") {
       let close = i + 1;
       while (close < len(content) and content[close] != ">") {
+        since = since + 1;
+        if (since >= 256) {
+          since = 0;
+          if (out_of_time()) {
+            return join(parts, "");
+          }
+        }
         close = close + 1;
       }
       push(parts, hex_text(slice(content, i + 1, close), table));
@@ -751,6 +862,13 @@ export fn content_text_with(content: string, table) -> string {
     if (is_letter(letter)) {
       let start = i;
       while (i < len(content) and is_letter(content[i])) {
+        since = since + 1;
+        if (since >= 256) {
+          since = 0;
+          if (out_of_time()) {
+            return join(parts, "");
+          }
+        }
         i = i + 1;
       }
       let word = slice(content, start, i);
