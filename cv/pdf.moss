@@ -1,0 +1,263 @@
+module pdf;
+
+let plain = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+let bold = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+let italic = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+
+let accents = {
+  "à": "a", "á": "a", "â": "a", "ã": "a", "ä": "a", "å": "a",
+  "è": "e", "é": "e", "ê": "e", "ë": "e",
+  "ì": "i", "í": "i", "î": "i", "ï": "i",
+  "ò": "o", "ó": "o", "ô": "o", "õ": "o", "ö": "o", "ø": "o",
+  "ù": "u", "ú": "u", "û": "u", "ü": "u",
+  "ç": "c", "ñ": "n", "ý": "y", "ÿ": "y", "ß": "ss",
+  "À": "A", "Á": "A", "Â": "A", "Ã": "A", "Ä": "A", "Å": "A",
+  "È": "E", "É": "E", "Ê": "E", "Ë": "E",
+  "Ì": "I", "Í": "I", "Î": "I", "Ï": "I",
+  "Ò": "O", "Ó": "O", "Ô": "O", "Õ": "O", "Ö": "O", "Ø": "O",
+  "Ù": "U", "Ú": "U", "Û": "U", "Ü": "U",
+  "Ç": "C", "Ñ": "N", "Ý": "Y",
+  "’": "'", "‘": "'", "“": "\"", "”": "\"", "–": "-", "—": "-",
+  "•": "-", "…": "...", "·": "-", "\t": " ", "\n": " ", "\r": " "
+};
+
+let codes = {
+  " ": 32, "!": 33, "\"": 34, "#": 35, "$": 36, "%": 37, "&": 38, "'": 39,
+  "(": 40, ")": 41, "*": 42, "+": 43, ",": 44, "-": 45, ".": 46, "/": 47,
+  "0": 48, "1": 49, "2": 50, "3": 51, "4": 52, "5": 53, "6": 54, "7": 55,
+  "8": 56, "9": 57, ":": 58, ";": 59, "<": 60, "=": 61, ">": 62, "?": 63,
+  "@": 64, "A": 65, "B": 66, "C": 67, "D": 68, "E": 69, "F": 70, "G": 71,
+  "H": 72, "I": 73, "J": 74, "K": 75, "L": 76, "M": 77, "N": 78, "O": 79,
+  "P": 80, "Q": 81, "R": 82, "S": 83, "T": 84, "U": 85, "V": 86, "W": 87,
+  "X": 88, "Y": 89, "Z": 90, "[": 91, "\\": 92, "]": 93, "^": 94, "_": 95,
+  "`": 96, "a": 97, "b": 98, "c": 99, "d": 100, "e": 101, "f": 102, "g": 103,
+  "h": 104, "i": 105, "j": 106, "k": 107, "l": 108, "m": 109, "n": 110, "o": 111,
+  "p": 112, "q": 113, "r": 114, "s": 115, "t": 116, "u": 117, "v": 118, "w": 119,
+  "x": 120, "y": 121, "z": 122, "{": 123, "|": 124, "}": 125, "~": 126
+};
+
+export fn code_of(letter: string) -> number {
+  if (has(codes, letter)) {
+    return codes[letter];
+  }
+  return -1;
+}
+
+export fn ascii_text(text: string) -> string {
+  let out = "";
+  for (i in 0..len(text)) {
+    let letter = text[i];
+    let code = code_of(letter);
+    if (code >= 32 and code < 127) {
+      out = out + letter;
+    } else {
+      if (has(accents, letter)) {
+        out = out + accents[letter];
+      } else {
+        out = out + "?";
+      }
+    }
+  }
+  return out;
+}
+
+fn glyph_width(font: string, letter: string) -> number {
+  let code = code_of(letter);
+  if (code < 32 or code > 126) {
+    return 500;
+  }
+  let index = code - 32;
+  if (font == "F2") {
+    return bold[index];
+  }
+  if (font == "F3") {
+    return italic[index];
+  }
+  return plain[index];
+}
+
+export fn text_width(text: string, font: string, size: number) -> number {
+  let total = 0;
+  for (i in 0..len(text)) {
+    total = total + glyph_width(font, text[i]);
+  }
+  return total * size / 1000;
+}
+
+export fn escape(text: string) -> string {
+  let out = replace(text, "\\", "\\\\");
+  out = replace(out, "(", "\\(");
+  out = replace(out, ")", "\\)");
+  return out;
+}
+
+fn style_of(kind: string) -> map<any> {
+  if (kind == "name") {
+    return { font: "F2", size: 19, lead: 21, before: 0, indent: 0 };
+  }
+  if (kind == "contact") {
+    return { font: "F1", size: 9, lead: 12, before: 3, indent: 0 };
+  }
+  if (kind == "heading") {
+    return { font: "F2", size: 10, lead: 12, before: 11, indent: 0 };
+  }
+  if (kind == "role") {
+    return { font: "F2", size: 10.5, lead: 12.5, before: 7, indent: 0 };
+  }
+  if (kind == "meta") {
+    return { font: "F3", size: 9.5, lead: 11.5, before: 1, indent: 0 };
+  }
+  if (kind == "bullet") {
+    return { font: "F1", size: 10, lead: 12.5, before: 1, indent: 12 };
+  }
+  if (kind == "spacer") {
+    return { font: "F1", size: 6, lead: 6, before: 0, indent: 0 };
+  }
+  return { font: "F1", size: 10, lead: 12.5, before: 3, indent: 0 };
+}
+
+export fn wrap(text: string, font: string, size: number, width: number) -> list<string> {
+  let words = split(trim(text), " ");
+  let lines = [];
+  let line = "";
+  for (word in words) {
+    if (len(word) == 0) {
+      continue;
+    }
+    let attempt = word;
+    if (len(line) > 0) {
+      attempt = line + " " + word;
+    }
+    if (text_width(attempt, font, size) <= width) {
+      line = attempt;
+    } else {
+      if (len(line) > 0) {
+        push(lines, line);
+      }
+      line = word;
+      while (text_width(line, font, size) > width and len(line) > 1) {
+        let cut = len(line);
+        while (cut > 1 and text_width(slice(line, 0, cut), font, size) > width) {
+          cut = cut - 1;
+        }
+        push(lines, slice(line, 0, cut));
+        line = slice(line, cut, len(line));
+      }
+    }
+  }
+  if (len(line) > 0) {
+    push(lines, line);
+  }
+  if (len(lines) == 0) {
+    push(lines, "");
+  }
+  return lines;
+}
+
+fn layout(blocks, scale: number, width: number) -> list<map<any>> {
+  let lines = [];
+  for (block in blocks) {
+    let style = style_of(block.kind);
+    let size = style.size * scale;
+    if (block.kind == "spacer") {
+      push(lines, { text: "", font: style.font, size: size, lead: style.lead * scale, before: 0, indent: 0 });
+      continue;
+    }
+    let inner = width - style.indent * scale;
+    let pieces = wrap(ascii_text(block.text), style.font, size, inner);
+    let first = true;
+    for (piece in pieces) {
+      let before = 0;
+      if (first) {
+        before = style.before * scale;
+      }
+      push(lines, { text: piece, font: style.font, size: size, lead: style.lead * scale, before: before, indent: style.indent * scale });
+      first = false;
+    }
+  }
+  return lines;
+}
+
+fn paginate(lines, top: number, bottom: number) -> list<list<any>> {
+  let pages = [];
+  let page = [];
+  let y = top;
+  for (line in lines) {
+    let height = line.before + line.lead;
+    if (y - height < bottom and len(page) > 0) {
+      push(pages, page);
+      page = [];
+      y = top;
+    }
+    y = y - height;
+    push(page, { text: line.text, font: line.font, size: line.size, indent: line.indent, y: y });
+  }
+  push(pages, page);
+  return pages;
+}
+
+fn page_stream(page) -> string {
+  let out = "";
+  for (line in page) {
+    if (len(trim(line.text)) == 0) {
+      continue;
+    }
+    let x = 48 + line.indent;
+    out = out + "BT /" + line.font + " " + str(line.size) + " Tf 1 0 0 1 " + str(x) + " " + str(line.y) + " Tm (" + escape(line.text) + ") Tj ET\n";
+  }
+  return out;
+}
+
+fn assemble(pages) -> string {
+  let count = len(pages);
+  let total = 5 + count * 2;
+  let objects = [];
+  push(objects, "<</Type /Catalog /Pages 2 0 R>>");
+  let kids = [];
+  for (i in 0..count) {
+    push(kids, str(6 + i * 2) + " 0 R");
+  }
+  push(objects, "<</Type /Pages /Kids [" + join(kids, " ") + "] /Count " + str(count) + ">>");
+  push(objects, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding>>");
+  push(objects, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding>>");
+  push(objects, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding>>");
+  for (i in 0..count) {
+    let content = page_stream(pages[i]);
+    push(objects, "<</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources <</Font <</F1 3 0 R /F2 4 0 R /F3 5 0 R>>>> /Contents " + str(7 + i * 2) + " 0 R>>");
+    push(objects, "<</Length " + str(len(content)) + ">>\nstream\n" + content + "endstream");
+  }
+  let body = "%PDF-1.4\n";
+  let offsets = [];
+  let index = 0;
+  for (object in objects) {
+    push(offsets, len(body));
+    body = body + str(index + 1) + " 0 obj\n" + object + "\nendobj\n";
+    index = index + 1;
+  }
+  let xref = len(body);
+  body = body + "xref\n0 " + str(total + 1) + "\n0000000000 65535 f \n";
+  for (offset in offsets) {
+    let digits = str(offset);
+    while (len(digits) < 10) {
+      digits = "0" + digits;
+    }
+    body = body + digits + " 00000 n \n";
+  }
+  body = body + "trailer\n<</Size " + str(total) + " /Root 1 0 R>>\nstartxref\n" + str(xref) + "\n%%EOF";
+  return body;
+}
+
+export fn build(blocks) -> map<any> {
+  let scales = [1, 0.97, 0.94, 0.91, 0.88, 0.85, 0.82];
+  let last: any = nil;
+  for (scale in scales) {
+    let lines = layout(blocks, scale, 499);
+    let pages = paginate(lines, 794, 52);
+    let text = assemble(pages);
+    last = { text: text, pages: len(pages), scale: scale };
+    if (len(pages) == 1) {
+      return last;
+    }
+  }
+  return last;
+}
