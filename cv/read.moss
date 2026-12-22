@@ -1,5 +1,8 @@
 module read;
 
+let deadline = 0;
+let expired = false;
+
 fn byte_at(codes, index: number) -> number {
   if (index < 0 or index >= len(codes)) {
     return -1;
@@ -60,6 +63,15 @@ fn find_until(codes, pattern, start: number, limit: number) -> number {
   }
   let i = start;
   while (i <= stop) {
+  let since = 0;
+    since = since + 1;
+    if (since >= 512) {
+      since = 0;
+      if (expired or clock() > deadline) {
+        expired = true;
+        return -1;
+      }
+    }
     let hit = true;
     for (k in 0..len(pattern)) {
       if (codes[i + k] != pattern[k]) {
@@ -97,6 +109,15 @@ fn find_from(codes, pattern, start: number) -> number {
 fn find_back(codes, pattern, start: number) -> number {
   let i = start;
   while (i >= 0) {
+  let since = 0;
+    since = since + 1;
+    if (since >= 512) {
+      since = 0;
+      if (expired or clock() > deadline) {
+        expired = true;
+        return -1;
+      }
+    }
     let hit = true;
     for (k in 0..len(pattern)) {
       if (byte_at(codes, i + k) != pattern[k]) {
@@ -600,7 +621,16 @@ fn digits_number(codes, start: number, stop: number) -> number {
 fn object_offsets(codes) -> map<any> {
   let table = {};
   let i = 0;
+  let since = 0;
   while (i + 3 < len(codes)) {
+    since = since + 1;
+    if (since >= 512) {
+      since = 0;
+      if (expired or clock() > deadline) {
+        expired = true;
+        return table;
+      }
+    }
     if (codes[i] == 111 and codes[i + 1] == 98 and codes[i + 2] == 106) {
       let j = i - 1;
       while (j >= 0 and (codes[j] == 32 or codes[j] == 10 or codes[j] == 13)) {
@@ -637,7 +667,7 @@ fn object_text(data, codes, offset: number) -> string {
     return "";
   }
   let body = head + 3;
-  let window = body + 8000;
+  let window = body + 3000;
   let stop = find_until(codes, [115, 116, 114, 101, 97, 109], body, window);
   let end = find_until(codes, [101, 110, 100, 111, 98, 106], body, window);
   if (end < 0) {
@@ -818,12 +848,17 @@ export fn looks_like_text(text: string) -> boolean {
 }
 
 export fn text_from_pdf(data) -> result<string> {
-  return text_from_pdf_within(data, 20);
+  return text_from_pdf_within(data, 8);
 }
 
 export fn text_from_pdf_within(data, seconds: number) -> result<string> {
   let started = clock();
+  expired = false;
+  deadline = started + seconds;
   let codes = bytes_codes(data);
+  if (expired) {
+    return err("that file took too long to read");
+  }
   let offsets = object_offsets(codes);
   if (len(keys(offsets)) == 0) {
     return err("that file has no pdf objects in it");
@@ -836,12 +871,15 @@ export fn text_from_pdf_within(data, seconds: number) -> result<string> {
       walk_pages(data, codes, offsets, branch, pages, 0);
     }
   }
+  if (expired) {
+    return err("that file took too long to read");
+  }
   if (len(pages) == 0) {
     return err("that pdf keeps its index compressed, which I cannot open yet");
   }
   let out = [];
   for (number in pages) {
-    if (clock() - started > seconds) {
+    if (expired or clock() - started > seconds) {
       return err("that file took too long to read");
     }
     let dict = object_text(data, codes, offsets[str(number)]);
@@ -865,6 +903,9 @@ export fn text_from_pdf_within(data, seconds: number) -> result<string> {
       }
     }
     for (pair in font_pairs(font_source)) {
+      if (expired or clock() - started > seconds) {
+        return err("that file took too long to read");
+      }
       if (!has(offsets, str(pair.ref))) {
         continue;
       }
@@ -887,7 +928,7 @@ export fn text_from_pdf_within(data, seconds: number) -> result<string> {
     }
     let pieces = [];
     for (content in refs_after(dict, "/Contents", 80)) {
-      if (clock() - started > seconds) {
+      if (expired or clock() - started > seconds) {
         return err("that file took too long to read");
       }
       if (!has(offsets, str(content))) {
