@@ -1,17 +1,9 @@
-FROM node:22-alpine
+FROM ghcr.io/shamilhabeebnelli/moss:33f8d859c308045a2faaa5e43c88a05c270ce7b3
 
-RUN apk add --no-cache git
-
-WORKDIR /app
-
-RUN git clone https://github.com/shamilhabeebnelli/moss.git /app/moss \
- && cd /app/moss \
- && git checkout 9ceb56f
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-mal poppler-utils
 
 COPY . /app/cvbot
 
 WORKDIR /app/cvbot
 
-ENV NODE_ENV=production
-
-CMD ["node", "/app/moss/bin/moss.js", "bot/main.moss"]
+CMD ["bot/main.moss"]

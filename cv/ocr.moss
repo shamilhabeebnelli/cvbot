@@ -1,0 +1,276 @@
+module ocr;
+
+import "./read.moss" as read;
+
+let page_limit = 5;
+let document_seconds = 60;
+let picture_ms = 30000;
+let min_words = 25;
+let min_confidence = 60;
+let malayalam_margin = 10;
+
+fn temp_dir() -> string {
+  let given = env("TMPDIR");
+  if (given == nil) {
+    return "/tmp";
+  }
+  return given;
+}
+
+fn empty_bytes() -> any {
+  return bytes_from_codes([]);
+}
+
+fn blank(path: string) {
+  write_bytes(path, empty_bytes());
+  return nil;
+}
+
+fn is_image(name: string, data) -> boolean {
+  let codes = bytes_codes(data);
+  if (len(codes) >= 3 and codes[0] == 255 and codes[1] == 216 and codes[2] == 255) {
+    return true;
+  }
+  if (len(codes) >= 4 and codes[0] == 137 and codes[1] == 80 and codes[2] == 78 and codes[3] == 71) {
+    return true;
+  }
+  let key = lower(name);
+  if (ends_with_text(key, ".jpg") or ends_with_text(key, ".jpeg") or ends_with_text(key, ".png")) {
+    return true;
+  }
+  return false;
+}
+
+fn ends_with_text(text: string, suffix: string) -> boolean {
+  if (len(suffix) > len(text)) {
+    return false;
+  }
+  return slice(text, len(text) - len(suffix), len(text)) == suffix;
+}
+
+fn letter_ish(letter: string) -> boolean {
+  if (letter == " " or letter == "\n" or letter == "\t") {
+    return false;
+  }
+  if (letter >= "0" and letter <= "9") {
+    return false;
+  }
+  let marks = ".,;:|/\\-()[]{}<>*#@&%+=!?'\"_~^$";
+  for (i in 0..len(marks)) {
+    if (letter == marks[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+fn letters_in(text: string) -> number {
+  let count = 0;
+  for (i in 0..len(text)) {
+    if (letter_ish(text[i])) {
+      count = count + 1;
+    }
+  }
+  return count;
+}
+
+fn measure(tsv: string) -> map<any> {
+  let rows = split(tsv, "\n");
+  let lines = [];
+  let current = "";
+  let line_key = "";
+  let words = 0;
+  let confidence = 0;
+  let scored = 0;
+  for (i in 1..len(rows)) {
+    let row = split(rows[i], "\t");
+    if (len(row) < 12) {
+      continue;
+    }
+    if (row[0] != "5") {
+      continue;
+    }
+    let word = trim(row[11]);
+    if (len(word) == 0) {
+      continue;
+    }
+    let key = row[1] + "-" + row[2] + "-" + row[3] + "-" + row[4];
+    if (len(current) > 0 and key != line_key) {
+      push(lines, current);
+      current = "";
+    }
+    if (len(current) > 0) {
+      current = current + " ";
+    }
+    current = current + word;
+    line_key = key;
+    words = words + 1;
+    let value = parse_number(row[10]);
+    if (is_ok(value) and unwrap(value) >= 0) {
+      confidence = confidence + unwrap(value);
+      scored = scored + 1;
+    }
+  }
+  if (len(current) > 0) {
+    push(lines, current);
+  }
+  let text = join(lines, "\n");
+  let mean = 0;
+  if (scored > 0) {
+    mean = confidence / scored;
+  }
+  return { words: words, confidence: mean, letters: letters_in(text), text: text, scored: scored };
+}
+
+fn read_image(path: string, language: string, psm: string, budget: number) -> map<any> {
+  let nothing = { words: 0, confidence: 0, letters: 0, text: "", scored: 0 };
+  let answer = run(["tesseract", path, "stdout", "-l", language, "--psm", psm, "tsv"], budget);
+  if (is_err(answer)) {
+    return nothing;
+  }
+  let done = unwrap(answer);
+  if (done.timed_out or done.status != 0) {
+    return nothing;
+  }
+  let raw = bytes_text(done.stdout);
+  if (is_err(raw)) {
+    return nothing;
+  }
+  return measure(unwrap(raw));
+}
+
+fn better(a, b) -> map<any> {
+  if (b.words > a.words) {
+    return b;
+  }
+  if (b.words == a.words and b.letters > a.letters) {
+    return b;
+  }
+  return a;
+}
+
+fn read_page(path: string, budget: number) -> map<any> {
+  let first = read_image(path, "eng", "3", budget);
+  if (first.words < min_words) {
+    let second = read_image(path, "eng", "6", budget);
+    first = better(first, second);
+  }
+  if ((first.words < min_words or first.confidence < 70) and first.confidence >= 35) {
+    let malayalam = read_image(path, "mal", "3", budget);
+    if (malayalam.words >= min_words and malayalam.confidence > first.confidence + malayalam_margin) {
+      first = malayalam;
+    }
+  }
+  return first;
+}
+
+fn join_readings(readings) -> map<any> {
+  let texts = [];
+  let words = 0;
+  let letters = 0;
+  let confidence = 0;
+  let scored = 0;
+  for (reading in readings) {
+    if (len(trim(reading.text)) == 0) {
+      continue;
+    }
+    push(texts, reading.text);
+    words = words + reading.words;
+    letters = letters + reading.letters;
+    confidence = confidence + reading.confidence * reading.scored;
+    scored = scored + reading.scored;
+  }
+  let mean = 0;
+  if (scored > 0) {
+    mean = confidence / scored;
+  }
+  return { text: join(texts, "\n"), words: words, letters: letters, confidence: mean, scored: scored };
+}
+
+fn refusal(reading) -> string {
+  if (reading.words == 0) {
+    return "I could not read any text in that picture. It may be blurred, dark or turned too far. Send a sharper photo taken straight on in good light, paste the text of the CV in a message, or send /new and answer the questions.";
+  }
+  if (reading.confidence < min_confidence) {
+    return "I could not read that scan clearly: the words came back at " + str(floor(reading.confidence)) + " percent confidence, and at that level I would only be guessing at your CV. Send a sharper photo taken straight on in good light, paste the text in a message, or send /new and answer the questions.";
+  }
+  if (reading.words < min_words) {
+    return "I only found " + str(reading.words) + " words in that scan, which is too little for a CV. Send a sharper photo of the whole page, paste the text in a message, or send /new and answer the questions.";
+  }
+  return "";
+}
+
+fn checked(reading) -> result<string> {
+  let reason = refusal(reading);
+  if (len(reason) > 0) {
+    return err(reason);
+  }
+  return ok(reading.text);
+}
+
+fn from_picture(data) -> result<string> {
+  let path = temp_dir() + "/cvbot-photo";
+  let written = write_bytes(path, data);
+  if (is_err(written)) {
+    return err("I could not put that picture somewhere I can read it: " + error_of(written));
+  }
+  let reading = read_page(path, picture_ms);
+  blank(path);
+  return checked(reading);
+}
+
+fn from_pages(data) -> result<string> {
+  let pdf = temp_dir() + "/cvbot-scan.pdf";
+  let prefix = temp_dir() + "/cvbot-page";
+  let written = write_bytes(pdf, data);
+  if (is_err(written)) {
+    return err("I could not put that file somewhere I can read it: " + error_of(written));
+  }
+  for (n in 1..page_limit + 1) {
+    blank(prefix + "-" + str(n) + ".png");
+  }
+  let started = clock();
+  let drew = run(["pdftoppm", "-r", "300", "-png", "-f", "1", "-l", str(page_limit), pdf, prefix], picture_ms * 2);
+  blank(pdf);
+  if (is_err(drew)) {
+    return err("I could not turn that pdf into pages I can read, so I cannot read the scan inside it. Paste the text of the CV in a message instead, or send /new and answer the questions.");
+  }
+  let readings = [];
+  let too_slow = false;
+  for (n in 1..page_limit + 1) {
+    let path = prefix + "-" + str(n) + ".png";
+    let page = read_bytes(path);
+    if (is_err(page) or len(unwrap(page)) == 0) {
+      continue;
+    }
+    if (clock() - started > document_seconds) {
+      too_slow = true;
+      blank(path);
+      break;
+    }
+    push(readings, read_page(path, picture_ms));
+    blank(path);
+  }
+  if (len(readings) == 0) {
+    return err("I could not find a page I can read in that pdf. Send it again, paste the text of the CV in a message, or send /new and answer the questions.");
+  }
+  if (too_slow) {
+    return err("That pdf took longer than a minute to read, so I stopped. Send just the page with your details, or paste the text of the CV in a message.");
+  }
+  return checked(join_readings(readings));
+}
+
+export fn text_of(name: string, data) -> result<string> {
+  if (is_image(name, data)) {
+    return from_picture(data);
+  }
+  let kind = read.kind_of(name, data);
+  let plain = read.text_of(name, data);
+  if (is_ok(plain)) {
+    return plain;
+  }
+  if (kind == "pdf" and contains(error_of(plain), "only pictures")) {
+    return from_pages(data);
+  }
+  return err("I could not read the text in that file: " + error_of(plain) + ". Paste the text of the CV in a message instead, or send /new and answer the questions.");
+}

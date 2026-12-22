@@ -17,7 +17,9 @@ jobs:
         run: |
           git clone https://github.com/shamilhabeebnelli/moss.git .moss
           cd .moss
-          git checkout 9ceb56f
+          git checkout 33f8d85
+      - name: ocr tools
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-mal poppler-utils
       - name: tests
         run: node .moss/bin/moss.js test test
       - name: lint

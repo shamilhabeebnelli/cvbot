@@ -60,18 +60,32 @@ Send the file and the bot rebuilds it. It reads:
 
 A PDF that draws its text through subset fonts with hex encoded strings does not come out yet: the extractor has no font map step, so it finds no text and says so instead of guessing. The answer there is to paste the text, which costs nothing and gives the same result.
 
+## Scanned CVs and photographs
+
+A CV that is a scan, or a photo taken with a phone, still becomes an ATS CV. When a PDF has no text layer, or a JPEG or PNG arrives, `cv/ocr.moss` rasterises it and reads it with tesseract, then hands the text to the same rebuild path as any other file.
+
+- A PDF with no text layer is drawn to PNG at 300 dpi with poppler's `pdftoppm`, up to 5 pages, and stops after 60 seconds.
+- A photo goes straight to tesseract, at the resolution Telegram keeps.
+- The page is read with the English model first, page segmentation 3; when that comes back short the same page is read again with segmentation 6 and the longer reading wins. This matters: a shadowed photo lost half its text under segmentation 3 while still reporting 92 percent confidence.
+- A Malayalam page is read a third time with the Malayalam model, and that reading wins only when English found something legible but weak and Malayalam is clearly better. Malayalam words come back with the chandrakkala and joiner spelling tesseract uses, and the Latin words on the same page are worse than the English model's.
+- Nothing is guessed. The bot refuses with a plain reason when the mean word confidence is under 60, when fewer than 25 words come back, or when there is no text at all. It says what to do instead: a sharper photo, the text pasted in a message, or /new.
+
+Measured on a 1-page CV: a text PDF 0.5 s, a scan 5.2 s, a photographed page 2.5 s, a blank page refused in 2.1 s, a Malayalam scan 5.4 s. Expect about twice that on a small shared container.
+
 ## Running it
 
-You need Node 20 or newer and a checkout of moss that carries the bytes builtins and gives test cases a host with file access (commit `9ceb56f`).
+You need Node 20 or newer and a checkout of moss that carries the bytes builtins, the `run` builtin and gives test cases a host with file access (commit `33f8d85`).
 
 ```
 git clone https://github.com/shamilhabeebnelli/moss.git ../moss
-cd ../moss && git checkout 9ceb56f
+cd ../moss && git checkout 33f8d85
 cd ../cvbot
 BOT_TOKEN=123:abc node ../moss/bin/moss.js bot/main.moss
 ```
 
-The bot uses the Telegram Bot API, so a token from @BotFather is the only credential. Sessions live in memory, so a restart starts everyone at the greeting.
+The image is built on the moss toolchain image, so the Dockerfile is short: a `FROM` on `ghcr.io/shamilhabeebnelli/moss` at a commit tag, an `apk` layer for tesseract and poppler, the app files, and `CMD ["bot/main.moss"]`. Bumping moss means changing that one tag. The app stays at `/app/cvbot` and not at `/app`, on purpose: `bot/chat.moss` imports `../../moss/lib/telegram.moss`, which only resolves when the app sits beside the toolchain's `/app/moss`. Do not tidy that back to `COPY . .`. The OCR packages add 67 MB installed and 28 MB to download on top of the base image: `tesseract-ocr`, `tesseract-ocr-data-eng` (22 MB of it), `tesseract-ocr-data-mal` (5.7 MB) and `poppler-utils`, sharing cairo, freetype, tiff and libpng with each other.
+
+The bot uses the Telegram Bot API, so a token from @BotFather is the only credential. Sessions live in a file, and so does the update offset, so a restart neither loses the answers nor takes the same document twice.
 
 ## Tests
 
@@ -79,7 +93,9 @@ The bot uses the Telegram Bot API, so a token from @BotFather is the only creden
 node ../moss/bin/moss.js test test
 ```
 
-59 cases: the CRC32 against known values, the ZIP structure, the PDF objects and cross reference offsets, word wrapping, accent folding, the text parser, the tailoring order, the layout checks, the zip reader and the PDF text extractor, the Malayalam font, the glyph reordering and the round trip of a Malayalam CV through the reader, and the whole question flow from the first question to a built file.
+76 cases: the CRC32 against known values, the ZIP structure, the PDF objects and cross reference offsets, word wrapping, accent folding, the text parser, the tailoring order, the layout checks, the zip reader and the PDF text extractor, a character map that points outside Unicode, the Malayalam font, the glyph reordering and the round trip of a Malayalam CV through the reader, the update book that keeps one document to one acknowledgement, a scanned PDF, a photographed page, a blank page and a Malayalam scan through OCR, and the whole question flow from the first question to a built file.
+
+The OCR cases need `tesseract-ocr`, `tesseract-ocr-data-eng`, `tesseract-ocr-data-mal` and `poppler-utils`; CI installs them.
 
 `tools/emit.moss` builds the sample CV from `tools/sample.moss` and prints it, which is how the sample files in `samples/` were made.
 

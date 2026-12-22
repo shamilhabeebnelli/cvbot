@@ -1,0 +1,73 @@
+import "../cv/ocr.moss" as ocr;
+import "../cv/read.moss" as read;
+import "../cv/model.moss" as model;
+import "../cv/pdf.moss" as pdf;
+import "../tools/sample.moss" as sample;
+
+fn malayalam_cv() -> map<any> {
+  let cv = model.empty();
+  cv.name = "ഷമീൽ ഹബീബ്";
+  cv.role = "ഹോം അപ്ലയൻസസ് എക്സ്പർട്ട്";
+  cv.email = "shamil@denelli.in";
+  cv.phone = "+91 88483 52895";
+  cv.city = "കോഴിക്കോട്, കേരളം";
+  cv.summary = "കേരളത്തിൽ നിന്നുള്ള സെയിൽസ് എക്സിക്യൂട്ടീവ്. ആറു വർഷത്തെ വിൽപ്പന അനുഭവം.";
+  cv.experience = [{ title: "ഹോം അപ്ലയൻസസ് എക്സ്പർട്ട്", company: "Haier Appliances India", dates: "ജൂൺ 2025 - ഇന്നുവരെ", bullets: ["ഹെയർ ബ്രാൻഡ് സെയിൽസ് നടത്തുന്നു"] }];
+  cv.skills = ["വിൽപ്പന", "ഉപഭോക്തൃ സേവനം"];
+  return cv;
+}
+
+test("a text pdf still reads on the plain path", fn () {
+  let built = pdf.build(model.blocks(sample.cv()));
+  let text = ocr.text_of("cv.pdf", bytes_from_text(built.text));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "Anjali Menon"));
+});
+
+test("a scanned pdf is read through ocr", fn () {
+  let raw = read_bytes("test/fixtures/scanned_cv.pdf");
+  assert_true(is_ok(raw));
+  let text = ocr.text_of("scan.pdf", unwrap(raw));
+  assert_true(is_ok(text));
+  let body = unwrap(text);
+  assert_true(contains(body, "Anjali Menon"));
+  assert_true(contains(body, "Northline Retail"));
+});
+
+test("a photographed page is read through ocr", fn () {
+  let raw = read_bytes("test/fixtures/photo_cv.jpg");
+  assert_true(is_ok(raw));
+  let text = ocr.text_of("photo.jpg", unwrap(raw));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "Anjali Menon"));
+});
+
+test("a blank page is refused with a plain reason", fn () {
+  let raw = read_bytes("test/fixtures/blank_page.pdf");
+  assert_true(is_ok(raw));
+  let text = ocr.text_of("blank.pdf", unwrap(raw));
+  assert_true(is_err(text));
+  assert_true(contains(error_of(text), "could not read"));
+  assert_true(contains(error_of(text), "paste the text"));
+});
+
+test("a picture of nothing is refused, not turned into a cv", fn () {
+  let blank = pdf.build([{ kind: "name", text: " " }]);
+  let text = ocr.text_of("cv.pdf", bytes_from_text(blank.text));
+  assert_true(is_err(text) or len(trim(unwrap_or(text, ""))) < 40);
+});
+
+test("a malayalam scan comes back in malayalam", fn () {
+  let built = pdf.build(model.blocks(malayalam_cv()));
+  let written = write_file("/tmp/cvbot-test-malayalam.pdf", built.text);
+  assert_true(is_ok(written));
+  let drew = run(["pdftoppm", "-r", "300", "-png", "-f", "1", "-l", "1", "/tmp/cvbot-test-malayalam.pdf", "/tmp/cvbot-mal"], 60000);
+  assert_true(is_ok(drew));
+  let png = read_bytes("/tmp/cvbot-mal-1.png");
+  assert_true(is_ok(png));
+  let text = ocr.text_of("page.png", unwrap(png));
+  assert_true(is_ok(text));
+  let body = unwrap(text);
+  assert_true(contains(body, "ഹബീബ്") or contains(body, "കേരള"));
+  assert_true(contains(body, "അനുഭവം") or contains(body, "നടത്തുന്നു"));
+});

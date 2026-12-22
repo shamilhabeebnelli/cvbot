@@ -3,7 +3,7 @@ module main;
 import "./chat.moss" as chat;
 import "./flow.moss" as flow;
 import "./updates.moss" as updates;
-import "../cv/read.moss" as read;
+import "../cv/ocr.moss" as ocr;
 
 let bot_token = env("BOT_TOKEN");
 let sessions = {};
@@ -69,7 +69,7 @@ fn on_message(token: string, message) {
     return nil;
   }
   if (message.photo != nil) {
-    chat.send_text(token, peer.id, "That is a picture, so there is no text to read out of it. Send the CV as text, or send /new and answer the questions.");
+    on_photo(token, peer.id, message.photo);
     return nil;
   }
   let text = message.text;
@@ -99,8 +99,23 @@ fn on_document(token: string, chat_id: number, document) {
   if (len(shown) == 0) {
     shown = "the file";
   }
-  chat.send_text(token, chat_id, "Got it. Reading " + shown + " now.");
-  let got = chat.get_file(token, document.file_id);
+  read_and_hand(token, chat_id, name, document.file_id, "Got it. Reading " + shown + " now.");
+  return nil;
+}
+
+fn on_photo(token: string, chat_id: number, photo) {
+  if (type(photo) != "list" or len(photo) == 0) {
+    chat.send_text(token, chat_id, "That picture did not come through. Send it again, or send /new and answer the questions.");
+    return nil;
+  }
+  let biggest = photo[len(photo) - 1];
+  read_and_hand(token, chat_id, "photo.jpg", biggest.file_id, "Got it. Reading the picture now.");
+  return nil;
+}
+
+fn read_and_hand(token: string, chat_id: number, name: string, file_id: string, ack: string) {
+  chat.send_text(token, chat_id, ack);
+  let got = chat.get_file(token, file_id);
   if (is_err(got)) {
     chat.send_text(token, chat_id, "Telegram would not hand me the file: " + error_of(got));
     return nil;
@@ -110,10 +125,9 @@ fn on_document(token: string, chat_id: number, document) {
     chat.send_text(token, chat_id, "The download failed: " + error_of(fetched));
     return nil;
   }
-  let data = unwrap(fetched).body;
-  let text = read.text_of(name, data);
+  let text = ocr.text_of(name, unwrap(fetched).body);
   if (is_err(text)) {
-    chat.send_text(token, chat_id, "I could not read the text in that file: " + error_of(text) + ". Paste the text of the CV in a message instead, or send /new and answer the questions.");
+    chat.send_text(token, chat_id, error_of(text));
     return nil;
   }
   let state = session_for(chat_id);
