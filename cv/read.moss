@@ -62,8 +62,8 @@ fn find_until(codes, pattern, start: number, limit: number) -> number {
     stop = limit;
   }
   let i = start;
-  while (i <= stop) {
   let since = 0;
+  while (i <= stop) {
     since = since + 1;
     if (since >= 512) {
       since = 0;
@@ -114,8 +114,8 @@ fn find_from(codes, pattern, start: number) -> number {
 
 fn find_back(codes, pattern, start: number) -> number {
   let i = start;
-  while (i >= 0) {
   let since = 0;
+  while (i >= 0) {
     since = since + 1;
     if (since >= 512) {
       since = 0;
@@ -242,6 +242,10 @@ fn read_string(content: string, start: number) -> map<any> {
   while (i < len(content)) {
     let letter = content[i];
     if (letter == "\\") {
+      if (i + 1 >= len(content)) {
+        i = i + 1;
+        continue;
+      }
       let next = content[i + 1];
       if (next == "n" or next == "r" or next == "t") {
         push(parts, " ");
@@ -316,15 +320,23 @@ fn hex_number(text: string) -> number {
 
 fn char_from_code(code: number) -> string {
   let source = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
-  if (code >= 32 and code <= 126) {
+  if (code != floor(code) or code < 32 or code > 1114111 or (code >= 55296 and code <= 57343)) {
+    return "";
+  }
+  if (code <= 126) {
     return source[code - 32];
   }
   let octets = [];
   if (code < 2048) {
     push(octets, 192 + floor(code / 64));
     push(octets, 128 + code % 64);
-  } else {
+  } else if (code < 65536) {
     push(octets, 224 + floor(code / 4096));
+    push(octets, 128 + floor(code / 64) % 64);
+    push(octets, 128 + code % 64);
+  } else {
+    push(octets, 240 + floor(code / 262144));
+    push(octets, 128 + floor(code / 4096) % 64);
     push(octets, 128 + floor(code / 64) % 64);
     push(octets, 128 + code % 64);
   }
@@ -363,6 +375,14 @@ fn utf16_text(hex: string) -> string {
   let i = 0;
   while (i + 4 <= len(clean)) {
     let code = hex_number(slice(clean, i, i + 4));
+    if (code >= 55296 and code <= 56319 and i + 8 <= len(clean)) {
+      let low = hex_number(slice(clean, i + 4, i + 8));
+      if (low >= 56320 and low <= 57343) {
+        push(parts, char_from_code(65536 + (code - 55296) * 1024 + (low - 56320)));
+        i = i + 8;
+        continue;
+      }
+    }
     if (code > 0 and code != 65279) {
       push(parts, char_from_code(code));
     }

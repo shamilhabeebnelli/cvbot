@@ -63,3 +63,44 @@ test("a page tree is followed to its pages", fn () {
   assert_true(is_ok(text));
   assert_true(contains(unwrap(text), "SKILLS"));
 });
+
+test("a to unicode destination outside unicode is dropped, not a crash", fn () {
+  let table = read.parse_cmap("beginbfchar\n<41> <740000>\n<42> <0042>\nendbfchar");
+  assert_equal(table["41"], "");
+  assert_equal(table["42"], "B");
+});
+
+test("a scan whose map points outside unicode still reads its good text", fn () {
+  let raw = read_bytes("test/fixtures/cmap_out_of_range.pdf");
+  assert_true(is_ok(raw));
+  let text = read.text_of("scan.pdf", unwrap(raw));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "BCDE"));
+});
+
+test("a map that points into another plane gives back the character", fn () {
+  let raw = read_bytes("test/fixtures/cmap_plane1.pdf");
+  assert_true(is_ok(raw));
+  let text = read.text_of("scan.pdf", unwrap(raw));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "BCDE"));
+  let plane_one = bytes_text(bytes_from_codes([240, 157, 160, 128]));
+  assert_true(is_ok(plane_one));
+  assert_true(contains(unwrap(text), unwrap(plane_one)));
+});
+
+test("a content stream that ends inside an escaped string is read, not fatal", fn () {
+  let raw = read_bytes("test/fixtures/string_trailing_escape.pdf");
+  assert_true(is_ok(raw));
+  let text = read.text_of("scan.pdf", unwrap(raw));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "ABCDEFGH"));
+});
+
+test("a map with a nonsense value is skipped", fn () {
+  let raw = read_bytes("test/fixtures/cmap_broken_value.pdf");
+  assert_true(is_ok(raw));
+  let text = read.text_of("scan.pdf", unwrap(raw));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "BCDE"));
+});

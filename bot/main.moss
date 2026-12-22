@@ -2,6 +2,7 @@ module main;
 
 import "./chat.moss" as chat;
 import "./flow.moss" as flow;
+import "./updates.moss" as updates;
 import "../cv/read.moss" as read;
 
 let bot_token = env("BOT_TOKEN");
@@ -147,6 +148,30 @@ fn store_path() -> string {
   return given;
 }
 
+fn offset_path() -> string {
+  let given = env("OFFSET_FILE");
+  if (given == nil) {
+    return store_path() + ".offset";
+  }
+  return given;
+}
+
+fn load_offset() -> map<any> {
+  let raw = read_file(offset_path());
+  if (is_err(raw)) {
+    return updates.new_book();
+  }
+  return updates.load(unwrap(raw));
+}
+
+fn save_offset(book) {
+  let written = write_file(offset_path(), updates.save(book));
+  if (is_err(written)) {
+    print "could not save the update offset: " + error_of(written);
+  }
+  return nil;
+}
+
 fn save_sessions() {
   let plain = {};
   for (key in keys(sessions)) {
@@ -221,7 +246,8 @@ if (bot_token == nil) {
 } else {
   load_sessions();
   print "listening";
-  let offset = 0;
+  let book = load_offset();
+  let offset = updates.next_offset(book);
   let failures = 0;
   while (true) {
     let round = chat.get_updates(bot_token, offset, 25);
@@ -235,10 +261,14 @@ if (bot_token == nil) {
       sleep(wait);
     } else {
       failures = 0;
-      let updates = unwrap(round);
-      for (update in updates) {
-        offset = update.update_id + 1;
-        handle(bot_token, update);
+      for (item in unwrap(round)) {
+        let fresh = updates.accept(book, item.update_id);
+        offset = updates.next_offset(book);
+        if (!fresh) {
+          continue;
+        }
+        save_offset(book);
+        handle(bot_token, item);
         save_sessions();
       }
     }

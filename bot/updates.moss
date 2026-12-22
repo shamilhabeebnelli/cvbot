@@ -1,0 +1,64 @@
+module updates;
+
+export fn new_book() -> map<any> {
+  return { offset: 0, seen: {} };
+}
+
+export fn load(text: string) -> map<any> {
+  let book = new_book();
+  let parsed = parse_json(text);
+  if (is_err(parsed)) {
+    return book;
+  }
+  let saved = unwrap(parsed);
+  if (type(saved) != "map") {
+    return book;
+  }
+  if (type(saved.offset) == "number" and saved.offset >= 0) {
+    book.offset = saved.offset;
+  }
+  if (type(saved.seen) == "map") {
+    book.seen = saved.seen;
+  }
+  return book;
+}
+
+export fn save(book) -> string {
+  return json_stringify({ offset: book.offset, seen: book.seen });
+}
+
+export fn next_offset(book) -> number {
+  return book.offset;
+}
+
+export fn accept(book, update_id: number) -> boolean {
+  if (update_id != floor(update_id)) {
+    return false;
+  }
+  let key = str(update_id);
+  if (has(book.seen, key)) {
+    return false;
+  }
+  if (update_id + 1 < book.offset) {
+    return false;
+  }
+  book.seen[key] = true;
+  if (update_id + 1 > book.offset) {
+    book.offset = update_id + 1;
+  }
+  keep_recent(book);
+  return true;
+}
+
+fn keep_recent(book) {
+  let ids = keys(book.seen);
+  if (len(ids) <= 200) {
+    return nil;
+  }
+  let kept = {};
+  for (i in len(ids) - 200..len(ids)) {
+    kept[ids[i]] = true;
+  }
+  book.seen = kept;
+  return nil;
+}

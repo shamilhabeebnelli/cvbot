@@ -1,0 +1,46 @@
+import "../bot/updates.moss" as updates;
+
+test("one update id is taken once", fn () {
+  let book = updates.new_book();
+  assert_true(updates.accept(book, 500));
+  assert_true(!updates.accept(book, 500));
+  assert_equal(updates.next_offset(book), 501);
+});
+
+test("a document that was already taken is not taken again after a restart", fn () {
+  let first = updates.new_book();
+  assert_true(updates.accept(first, 500));
+  let saved = updates.save(first);
+  let second = updates.load(saved);
+  assert_true(!updates.accept(second, 500));
+  assert_equal(updates.next_offset(second), 501);
+});
+
+test("the offset moves on with the next update", fn () {
+  let book = updates.new_book();
+  assert_true(updates.accept(book, 500));
+  assert_true(updates.accept(book, 501));
+  assert_equal(updates.next_offset(book), 502);
+});
+
+test("an update older than the offset is left alone", fn () {
+  let book = updates.new_book();
+  assert_true(updates.accept(book, 510));
+  assert_true(!updates.accept(book, 505));
+  assert_equal(updates.next_offset(book), 511);
+});
+
+test("a missing or broken file starts a fresh book", fn () {
+  assert_equal(updates.next_offset(updates.load("")), 0);
+  assert_equal(updates.next_offset(updates.load("not json")), 0);
+  assert_equal(updates.next_offset(updates.load("[1, 2]")), 0);
+});
+
+test("the book keeps only its newest ids", fn () {
+  let book = updates.new_book();
+  for (id in 1..260) {
+    assert_true(updates.accept(book, id));
+  }
+  assert_true(len(keys(book.seen)) <= 200);
+  assert_equal(updates.next_offset(book), 260);
+});
