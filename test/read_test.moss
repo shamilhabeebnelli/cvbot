@@ -50,3 +50,16 @@ test("the budget does not touch a normal file", fn () {
   let text = read.text_from_pdf_within(bytes_from_text(built.text), 20);
   assert_true(is_ok(text));
 });
+
+test("a to unicode map is read in both of its forms", fn () {
+  let text = "beginbfchar\n<01> <0041>\n<02> <0042>\nendbfchar\nbeginbfrange\n<10> <12> <0043>\nendbfrange";
+  let table = read.parse_cmap(text);
+  assert_equal(len(keys(table)), 5);
+});
+
+test("a page tree is followed to its pages", fn () {
+  let built = pdf.build(model.blocks(sample.cv()));
+  let text = read.text_from_pdf(bytes_from_text(built.text));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "SKILLS"));
+});

@@ -238,7 +238,237 @@ fn is_letter(letter: string) -> boolean {
   return has(letters, letter);
 }
 
+
+fn hex_value(letter: string) -> number {
+  let digits = "0123456789abcdef";
+  let low = lower(letter);
+  for (i in 0..16) {
+    if (digits[i] == low) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+fn hex_number(text: string) -> number {
+  let value = 0;
+  for (i in 0..len(text)) {
+    let digit = hex_value(text[i]);
+    if (digit < 0) {
+      return -1;
+    }
+    value = value * 16 + digit;
+  }
+  return value;
+}
+
+fn char_from_code(code: number) -> string {
+  let source = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+  if (code >= 32 and code <= 126) {
+    return source[code - 32];
+  }
+  return "";
+}
+
+fn hex_pad(value: number) -> string {
+  let digits = "0123456789ABCDEF";
+  let out = "";
+  let left = value;
+  for (i in 0..4) {
+    out = digits[left % 16] + out;
+    left = floor(left / 16);
+  }
+  return out;
+}
+
+fn index_from(text: string, mark: string, start: number) -> number {
+  let limit = len(text) - len(mark);
+  let i = start;
+  while (i <= limit) {
+    if (slice(text, i, i + len(mark)) == mark) {
+      return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+export fn parse_cmap(text: string) -> map<any> {
+  let table = {};
+  let cursor = 0;
+  while (true) {
+    let start = index_from(text, "beginbfchar", cursor);
+    if (start < 0) {
+      break;
+    }
+    let stop = index_from(text, "endbfchar", start);
+    if (stop < 0) {
+      break;
+    }
+    let block = slice(text, start + 11, stop);
+    let waiting = "";
+    for (piece in split(block, ">")) {
+      let clean = trim(replace(piece, "<", ""));
+      if (len(clean) == 0) {
+        continue;
+      }
+      if (len(waiting) == 0) {
+        waiting = clean;
+      } else {
+        let code = hex_number(clean);
+        if (code >= 0 and len(waiting) <= 4) {
+          table[upper(waiting)] = char_from_code(code);
+        }
+        waiting = "";
+      }
+    }
+    cursor = stop + 9;
+  }
+  let range_cursor = 0;
+  while (true) {
+    let start = index_from(text, "beginbfrange", range_cursor);
+    if (start < 0) {
+      break;
+    }
+    let stop = index_from(text, "endbfrange", start);
+    if (stop < 0) {
+      break;
+    }
+    let block = slice(text, start + 12, stop);
+    for (line in split(block, "\n")) {
+      let marks = split(line, ">");
+      if (len(marks) < 3) {
+        continue;
+      }
+      let low = hex_number(trim(replace(marks[0], "<", "")));
+      let high = hex_number(trim(replace(marks[1], "<", "")));
+      let first = hex_number(trim(replace(marks[2], "<", "")));
+      if (low < 0 or high < 0 or first < 0 or high < low or high - low > 512) {
+        continue;
+      }
+      for (step in 0..high - low + 1) {
+        table[hex_pad(low + step)] = char_from_code(first + step);
+      }
+    }
+    range_cursor = stop + 11;
+  }
+  return table;
+}
+
+fn key_width(table) -> number {
+  for (key in keys(table)) {
+    return len(key);
+  }
+  return 4;
+}
+
+fn hex_text(hex: string, table) -> string {
+  let parts = [];
+  let clean = upper(trim(hex));
+  let width = key_width(table);
+  if (width < 2) {
+    width = 2;
+  }
+  let i = 0;
+  while (i + width <= len(clean)) {
+    let key = slice(clean, i, i + width);
+    if (has(table, key)) {
+      push(parts, table[key]);
+    }
+    i = i + width;
+  }
+  return join(parts, "");
+}
+
+fn font_pairs(text: string) -> list<any> {
+  let out = [];
+  let i = 0;
+  while (i < len(text)) {
+    if (text[i] == "/") {
+      let start = i + 1;
+      let end = start;
+      while (end < len(text) and (is_letter(text[end]) or (text[end] >= "0" and text[end] <= "9"))) {
+        end = end + 1;
+      }
+      let name = slice(text, start, end);
+      if (len(name) > 0) {
+        let window = slice(text, i, i + 24);
+        let numbers = all_refs(window);
+        if (len(numbers) > 0) {
+          push(out, { name: name, ref: numbers[0] });
+        }
+      }
+      i = end;
+      continue;
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
+export fn content_text_with_fonts(content: string, tables) -> string {
+  let parts = [];
+  let current = {};
+  let pending = "";
+  let i = 0;
+  while (i < len(content)) {
+    let letter = content[i];
+    if (letter == "(") {
+      let piece = read_string(content, i);
+      push(parts, piece.text);
+      i = piece.next;
+      continue;
+    }
+    if (letter == "/") {
+      let start = i + 1;
+      let end = start;
+      while (end < len(content) and (is_letter(content[end]) or (content[end] >= "0" and content[end] <= "9"))) {
+        end = end + 1;
+      }
+      pending = slice(content, start, end);
+      i = end;
+      continue;
+    }
+    if (letter == "<" and i + 1 < len(content) and content[i + 1] != "<") {
+      let close = i + 1;
+      while (close < len(content) and content[close] != ">") {
+        close = close + 1;
+      }
+      push(parts, hex_text(slice(content, i + 1, close), current));
+      i = close + 1;
+      continue;
+    }
+    if (is_letter(letter)) {
+      let start = i;
+      while (i < len(content) and is_letter(content[i])) {
+        i = i + 1;
+      }
+      let word = slice(content, start, i);
+      if (word == "Tf") {
+        if (has(tables, pending)) {
+          current = tables[pending];
+        } else {
+          current = {};
+        }
+      }
+      if (word == "Td" or word == "TD" or word == "T*" or word == "Tm" or word == "TL" or word == "ET") {
+        push(parts, "\n");
+      }
+      if (word == "TJ") {
+        push(parts, " ");
+      }
+      continue;
+    }
+    i = i + 1;
+  }
+  return join(parts, "");
+}
+
 export fn content_text(content: string) -> string {
+  return content_text_with(content, {});
+}
+
+export fn content_text_with(content: string, table) -> string {
   let parts = [];
   let i = 0;
   while (i < len(content)) {
@@ -247,6 +477,15 @@ export fn content_text(content: string) -> string {
       let piece = read_string(content, i);
       push(parts, piece.text);
       i = piece.next;
+      continue;
+    }
+    if (letter == "<" and i + 1 < len(content) and content[i + 1] != "<") {
+      let close = i + 1;
+      while (close < len(content) and content[close] != ">") {
+        close = close + 1;
+      }
+      push(parts, hex_text(slice(content, i + 1, close), table));
+      i = close + 1;
       continue;
     }
     if (is_letter(letter)) {
@@ -268,6 +507,217 @@ export fn content_text(content: string) -> string {
   return join(parts, "");
 }
 
+fn digits_number(codes, start: number, stop: number) -> number {
+  let value = 0;
+  for (i in start..stop) {
+    value = value * 10 + (codes[i] - 48);
+  }
+  return value;
+}
+
+fn object_offsets(codes) -> map<any> {
+  let table = {};
+  let i = 0;
+  while (i + 3 < len(codes)) {
+    if (codes[i] == 111 and codes[i + 1] == 98 and codes[i + 2] == 106) {
+      let j = i - 1;
+      while (j >= 0 and (codes[j] == 32 or codes[j] == 10 or codes[j] == 13)) {
+        j = j - 1;
+      }
+      if (j >= 0 and codes[j] == 48) {
+        let k = j - 1;
+        while (k >= 0 and (codes[k] == 32 or codes[k] == 10 or codes[k] == 13)) {
+          k = k - 1;
+        }
+        let end = k + 1;
+        while (k >= 0 and codes[k] >= 48 and codes[k] <= 57) {
+          k = k - 1;
+        }
+        if (end - (k + 1) > 0) {
+          let key = str(digits_number(codes, k + 1, end));
+          if (!has(table, key)) {
+            table[key] = k + 1;
+          }
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return table;
+}
+
+fn object_text(data, codes, offset: number) -> string {
+  if (offset < 0 or offset >= len(codes)) {
+    return "";
+  }
+  let head = find_from(codes, [111, 98, 106], offset);
+  if (head < 0) {
+    return "";
+  }
+  let body = head + 3;
+  let stop = find_from(codes, [115, 116, 114, 101, 97, 109], body);
+  let end = find_from(codes, [101, 110, 100, 111, 98, 106], body);
+  if (end < 0) {
+    end = len(codes);
+  }
+  if (stop >= 0 and stop < end) {
+    end = stop;
+  }
+  let text = bytes_text(bytes_slice(data, body, end));
+  if (is_err(text)) {
+    return "";
+  }
+  return unwrap(text);
+}
+
+fn refs_after(text: string, key: string, window: number) -> list<number> {
+  let out = [];
+  let at = index_from(text, key, 0);
+  if (at < 0) {
+    return out;
+  }
+  let limit = at + window;
+  if (limit > len(text)) {
+    limit = len(text);
+  }
+  let i = at + len(key);
+  while (i < limit) {
+    if (text[i] == "R" and i >= 2 and (text[i - 1] == " " or text[i - 1] == "\n")) {
+      let j = i - 2;
+      while (j > at and (text[j] == " " or text[j] == "\n" or text[j] == "\r")) {
+        j = j - 1;
+      }
+      if (j > at and text[j] == "0") {
+        let k = j - 1;
+        while (k > at and (text[k] == " " or text[k] == "\n" or text[k] == "\r")) {
+          k = k - 1;
+        }
+        let end = k + 1;
+        while (k > at and text[k] != " " and text[k] != "\n" and text[k] != "\r" and text[k] != "[" and text[k] != "<") {
+          k = k - 1;
+        }
+        let number = trim(slice(text, k + 1, end));
+        let parsed = parse_number(number);
+        if (is_ok(parsed)) {
+          push(out, unwrap(parsed));
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
+fn all_refs(text: string) -> list<number> {
+  let out = [];
+  let i = 0;
+  while (i < len(text)) {
+    if (text[i] == "R" and i >= 2 and (text[i - 1] == " " or text[i - 1] == "\n")) {
+      let j = i - 2;
+      while (j >= 0 and (text[j] == " " or text[j] == "\n" or text[j] == "\r")) {
+        j = j - 1;
+      }
+      if (j >= 0 and text[j] == "0") {
+        let k = j - 1;
+        while (k >= 0 and (text[k] == " " or text[k] == "\n" or text[k] == "\r")) {
+          k = k - 1;
+        }
+        let end = k + 1;
+        while (k >= 0 and text[k] != " " and text[k] != "\n" and text[k] != "\r" and text[k] != "[" and text[k] != "<" and text[k] != "/") {
+          k = k - 1;
+        }
+        let parsed = parse_number(trim(slice(text, k + 1, end)));
+        if (is_ok(parsed)) {
+          push(out, unwrap(parsed));
+        }
+      }
+    }
+    i = i + 1;
+  }
+  return out;
+}
+
+fn stream_of(data, codes, offset: number) -> any {
+  let start = find_from(codes, [115, 116, 114, 101, 97, 109], offset);
+  if (start < 0) {
+    return nil;
+  }
+  let stop_object = find_from(codes, [101, 110, 100, 111, 98, 106], offset);
+  if (stop_object >= 0 and stop_object < start) {
+    return nil;
+  }
+  let body = start + 6;
+  if (byte_at(codes, body) == 13) {
+    body = body + 1;
+  }
+  if (byte_at(codes, body) == 10) {
+    body = body + 1;
+  }
+  let stop = find_from(codes, [101, 110, 100, 115, 116, 114, 101, 97, 109], body);
+  if (stop < 0) {
+    return nil;
+  }
+  return slice_bytes(data, body, stop - body);
+}
+
+fn stream_text(raw) -> any {
+  if (raw == nil) {
+    return nil;
+  }
+  let flat = inflate(raw);
+  if (is_ok(flat)) {
+    let text = bytes_text(unwrap(flat));
+    if (is_ok(text)) {
+      return unwrap(text);
+    }
+  }
+  let plain = bytes_text(raw);
+  if (is_ok(plain)) {
+    return unwrap(plain);
+  }
+  return nil;
+}
+
+fn walk_pages(data, codes, offsets, number: number, out, depth: number) {
+  if (depth > 12) {
+    return nil;
+  }
+  if (!has(offsets, str(number))) {
+    return nil;
+  }
+  let dict = object_text(data, codes, offsets[str(number)]);
+  if (len(dict) == 0) {
+    return nil;
+  }
+  if (contains(dict, "/Type /Pages") or (contains(dict, "/Kids") and !contains(dict, "/Type /Page "))) {
+    for (kid in refs_after(dict, "/Kids", 400)) {
+      walk_pages(data, codes, offsets, kid, out, depth + 1);
+    }
+    return nil;
+  }
+  push(out, number);
+  return nil;
+}
+
+fn trailer_root(data, codes) -> number {
+  let at = find_back(codes, [47, 82, 111, 111, 116], len(codes) - 5);
+  if (at < 0) {
+    return -1;
+  }
+  let i = at + 5;
+  while (i < len(codes) and (codes[i] == 32 or codes[i] == 10 or codes[i] == 13)) {
+    i = i + 1;
+  }
+  let start = i;
+  while (i < len(codes) and codes[i] >= 48 and codes[i] <= 57) {
+    i = i + 1;
+  }
+  if (i == start) {
+    return -1;
+  }
+  return digits_number(codes, start, i);
+}
+
 export fn text_from_pdf(data) -> result<string> {
   return text_from_pdf_within(data, 20);
 }
@@ -275,55 +725,84 @@ export fn text_from_pdf(data) -> result<string> {
 export fn text_from_pdf_within(data, seconds: number) -> result<string> {
   let started = clock();
   let codes = bytes_codes(data);
+  let offsets = object_offsets(codes);
+  if (len(keys(offsets)) == 0) {
+    return err("that file has no pdf objects in it");
+  }
+  let root = trailer_root(data, codes);
   let pages = [];
-  let cursor = 0;
-  let found = 0;
-  while (true) {
+  if (root >= 0 and has(offsets, str(root))) {
+    let catalog = object_text(data, codes, offsets[str(root)]);
+    for (branch in refs_after(catalog, "/Pages", 60)) {
+      walk_pages(data, codes, offsets, branch, pages, 0);
+    }
+  }
+  if (len(pages) == 0) {
+    return err("that pdf keeps its index compressed, which I cannot open yet");
+  }
+  let out = [];
+  for (number in pages) {
     if (clock() - started > seconds) {
       return err("that file took too long to read");
     }
-    let start = find_from(codes, [115, 116, 114, 101, 97, 109], cursor);
-    if (start < 0) {
-      break;
+    let dict = object_text(data, codes, offsets[str(number)]);
+    let tables = {};
+    let resources = dict;
+    let resource_refs = refs_after(dict, "/Resources", 20);
+    if (len(resource_refs) > 0 and has(offsets, str(resource_refs[0]))) {
+      resources = object_text(data, codes, offsets[str(resource_refs[0])]);
     }
-    let body = start + 6;
-    if (byte_at(codes, body) == 13) {
-      body = body + 1;
+    let font_source = resources;
+    let font_refs = refs_after(resources, "/Font", 20);
+    if (len(font_refs) > 0 and has(offsets, str(font_refs[0]))) {
+      font_source = object_text(data, codes, offsets[str(font_refs[0])]);
     }
-    if (byte_at(codes, body) == 10) {
-      body = body + 1;
+    for (pair in font_pairs(font_source)) {
+      if (!has(offsets, str(pair.ref))) {
+        continue;
+      }
+      let font_dict = object_text(data, codes, offsets[str(pair.ref)]);
+      let table = {};
+      for (mapping in refs_after(font_dict, "/ToUnicode", 20)) {
+        if (!has(offsets, str(mapping))) {
+          continue;
+        }
+        let text = stream_text(stream_of(data, codes, offsets[str(mapping)]));
+        if (text == nil) {
+          continue;
+        }
+        let piece = parse_cmap(text);
+        for (key in keys(piece)) {
+          table[key] = piece[key];
+        }
+      }
+      tables[pair.name] = table;
     }
-    let stop = find_from(codes, [101, 110, 100, 115, 116, 114, 101, 97, 109], body);
-    if (stop < 0) {
-      break;
+    let pieces = [];
+    for (content in refs_after(dict, "/Contents", 80)) {
+      if (clock() - started > seconds) {
+        return err("that file took too long to read");
+      }
+      if (!has(offsets, str(content))) {
+        continue;
+      }
+      let text = stream_text(stream_of(data, codes, offsets[str(content)]));
+      if (text == nil) {
+        continue;
+      }
+      let body = content_text_with_fonts(text, tables);
+      if (len(trim(body)) > 0) {
+        push(pieces, body);
+      }
     }
-    let raw = slice_bytes(data, body, stop - body);
-    cursor = stop + 9;
-    let flat = inflate(raw);
-    let piece: any = nil;
-    if (is_ok(flat)) {
-      piece = bytes_text(unwrap(flat));
-    }
-    if (piece == nil or is_err(piece)) {
-      piece = bytes_text(raw);
-    }
-    if (is_err(piece)) {
-      continue;
-    }
-    let body_text = unwrap(piece);
-    if (!contains(body_text, "Tj") and !contains(body_text, "TJ")) {
-      continue;
-    }
-    let text = content_text(body_text);
-    if (len(trim(text)) > 0) {
-      push(pages, text);
-      found = found + 1;
+    if (len(pieces) > 0) {
+      push(out, join(pieces, "\n"));
     }
   }
-  if (found == 0) {
-    return err("there is no readable text in that pdf");
+  if (len(out) == 0) {
+    return err("there is no text in that pdf, only pictures");
   }
-  return ok(join(pages, "\n"));
+  return ok(join(out, "\n"));
 }
 
 export fn text_of(name: string, data) -> result<string> {
