@@ -67,7 +67,7 @@ A CV that is a scan, or a photo taken with a phone, still becomes an ATS CV. Whe
 - A PDF with no text layer is drawn to PNG at 300 dpi with poppler's `pdftoppm`, up to 5 pages, and stops after 60 seconds.
 - A photo goes straight to tesseract, at the resolution Telegram keeps.
 - The page is read with the English model first, page segmentation 3; when that comes back short the same page is read again with segmentation 6 and the longer reading wins. This matters: a shadowed photo lost half its text under segmentation 3 while still reporting 92 percent confidence.
-- A Malayalam page is read a third time with the Malayalam model, and that reading wins only when English found something legible but weak and Malayalam is clearly better. Malayalam words come back with the chandrakkala and joiner spelling tesseract uses, and the Latin words on the same page are worse than the English model's.
+- Malayalam is not read automatically: a pure Malayalam scan falls to the English model and comes back poor. The Malayalam model is in `cv/ocr.moss` as `read_image(path, "mal", "3", budget)` and is tested directly, but no automatic pass uses it yet, because on a dense Latin page it doubled the time.
 - Nothing is guessed. The bot refuses with a plain reason when the mean word confidence is under 60, when fewer than 25 words come back, or when there is no text at all. It says what to do instead: a sharper photo, the text pasted in a message, or /new.
 
 Measured on a 1-page CV: a text PDF 0.5 s, a scan 5.2 s, a photographed page 2.5 s, a blank page refused in 2.1 s, a Malayalam scan 5.4 s. Expect about twice that on a small shared container.

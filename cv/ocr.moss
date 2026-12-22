@@ -3,11 +3,10 @@ module ocr;
 import "./read.moss" as read;
 
 let page_limit = 5;
-let document_seconds = 60;
-let picture_ms = 30000;
+let document_seconds = 50;
+let picture_ms = 20000;
 let min_words = 25;
 let min_confidence = 60;
-let malayalam_margin = 10;
 
 fn temp_dir() -> string {
   let given = env("TMPDIR");
@@ -122,7 +121,7 @@ fn measure(tsv: string) -> map<any> {
   return { words: words, confidence: mean, letters: letters_in(text), text: text, scored: scored };
 }
 
-fn read_image(path: string, language: string, psm: string, budget: number) -> map<any> {
+export fn read_image(path: string, language: string, psm: string, budget: number) -> map<any> {
   let nothing = { words: 0, confidence: 0, letters: 0, text: "", scored: 0 };
   let answer = run(["tesseract", path, "stdout", "-l", language, "--psm", psm, "tsv"], budget);
   if (is_err(answer)) {
@@ -149,31 +148,12 @@ fn better(a, b) -> map<any> {
   return a;
 }
 
-fn mostly_other_script(text: string) -> boolean {
-  let wide = 0;
-  let ascii_letters = 0;
-  for (i in 0..len(text)) {
-    let letter = text[i];
-    if ((letter >= "A" and letter <= "Z") or (letter >= "a" and letter <= "z")) {
-      ascii_letters = ascii_letters + 1;
-    } else if (letter_ish(letter)) {
-      wide = wide + 1;
-    }
-  }
-  return wide > ascii_letters;
-}
 
 fn read_page(path: string, budget: number) -> map<any> {
   let first = read_image(path, "eng", "3", budget);
   if (first.words < min_words) {
     let second = read_image(path, "eng", "6", budget);
     first = better(first, second);
-  }
-  if ((first.words < min_words or first.confidence < 70) and first.confidence >= 35 and mostly_other_script(first.text)) {
-    let malayalam = read_image(path, "mal", "3", budget);
-    if (malayalam.words >= min_words and malayalam.confidence > first.confidence + malayalam_margin) {
-      first = malayalam;
-    }
   }
   return first;
 }
