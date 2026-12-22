@@ -1,0 +1,410 @@
+module parse;
+
+import "./model.moss" as model;
+
+let headings = [
+  "summary", "profile", "about", "objective", "career objective",
+  "experience", "work experience", "employment", "employment history", "work history",
+  "education", "academic", "academics", "qualifications",
+  "skills", "core skills", "key skills", "technical skills", "competencies",
+  "projects", "personal projects", "certifications", "certificates", "courses",
+  "languages", "achievements", "awards", "interests", "hobbies", "references",
+  "contact", "personal details", "declaration"
+];
+
+export fn clean_line(line: string) -> string {
+  let out = trim(line);
+  out = replace(out, "\r", "");
+  while (len(out) > 0 and out[0] == " ") {
+    out = slice(out, 1, len(out));
+  }
+  return out;
+}
+
+export fn lines_of(text: string) -> list<string> {
+  let raw = split(replace(text, "\r", ""), "\n");
+  let out = [];
+  for (line in raw) {
+    let clean = trim(line);
+    if (len(clean) > 0) {
+      push(out, clean);
+    }
+  }
+  return out;
+}
+
+fn normalised(line: string) -> string {
+  let out = lower(trim(line));
+  while (len(out) > 0 and (out[len(out) - 1] == ":" or out[len(out) - 1] == "-")) {
+    out = slice(out, 0, len(out) - 1);
+    out = trim(out);
+  }
+  return out;
+}
+
+export fn heading_of(line: string) -> string {
+  let key = normalised(line);
+  for (name in headings) {
+    if (key == name) {
+      return name;
+    }
+  }
+  return "";
+}
+
+export fn section_kind(heading: string) -> string {
+  if (heading == "summary" or heading == "profile" or heading == "about" or heading == "objective" or heading == "career objective") {
+    return "summary";
+  }
+  if (heading == "experience" or heading == "work experience" or heading == "employment" or heading == "employment history" or heading == "work history") {
+    return "experience";
+  }
+  if (heading == "education" or heading == "academic" or heading == "academics" or heading == "qualifications") {
+    return "education";
+  }
+  if (heading == "skills" or heading == "core skills" or heading == "key skills" or heading == "technical skills" or heading == "competencies") {
+    return "skills";
+  }
+  if (heading == "projects" or heading == "personal projects") {
+    return "projects";
+  }
+  return "other";
+}
+
+export fn bullet_of(line: string) -> string {
+  let out = trim(line);
+  let marks = ["-", "*", "+", "•", "–", "—", "·"];
+  let stripped = true;
+  while (stripped and len(out) > 0) {
+    stripped = false;
+    for (mark in marks) {
+      if (starts_with(out, mark)) {
+        out = trim(slice(out, len(mark), len(out)));
+        stripped = true;
+      }
+    }
+  }
+  return out;
+}
+
+export fn is_bullet(line: string) -> boolean {
+  return len(bullet_of(line)) != len(trim(line));
+}
+
+export fn starts_with(text: string, prefix: string) -> boolean {
+  if (len(prefix) > len(text)) {
+    return false;
+  }
+  return slice(text, 0, len(prefix)) == prefix;
+}
+
+export fn ends_with(text: string, suffix: string) -> boolean {
+  if (len(suffix) > len(text)) {
+    return false;
+  }
+  return slice(text, len(text) - len(suffix), len(text)) == suffix;
+}
+
+fn digit_count(text: string) -> number {
+  let total = 0;
+  let digits = "0123456789";
+  for (i in 0..len(text)) {
+    if (contains(digits, text[i])) {
+      total = total + 1;
+    }
+  }
+  return total;
+}
+
+fn has_year(text: string) -> boolean {
+  let digits = "0123456789";
+  let run = 0;
+  for (i in 0..len(text)) {
+    if (contains(digits, text[i])) {
+      run = run + 1;
+      if (run >= 4) {
+        return true;
+      }
+    } else {
+      run = 0;
+    }
+  }
+  return false;
+}
+
+export fn looks_like_date(text: string) -> boolean {
+  let key = lower(text);
+  if (contains(key, "present") or contains(key, "current") or contains(key, "till date")) {
+    return true;
+  }
+  return has_year(text);
+}
+
+fn tokens(line: string) -> list<string> {
+  return split(replace(line, "\t", " "), " ");
+}
+
+fn find_email(line: string) -> string {
+  for (word in tokens(line)) {
+    if (contains(word, "@") and contains(word, ".")) {
+      let clean = replace(replace(word, ",", ""), ";", "");
+      return clean;
+    }
+  }
+  return "";
+}
+
+fn find_phone(line: string) -> string {
+  for (word in tokens(line)) {
+    let clean = replace(replace(replace(word, ",", ""), ";", ""), "|", "");
+    if (digit_count(clean) >= 8 and !contains(clean, "@")) {
+      return clean;
+    }
+  }
+  for (piece in split(line, "|")) {
+    let clean = trim(piece);
+    if (digit_count(clean) >= 8 and !contains(clean, "@")) {
+      return clean;
+    }
+  }
+  return "";
+}
+
+fn find_link(line: string) -> string {
+  for (word in tokens(line)) {
+    let clean = replace(replace(word, ",", ""), ";", "");
+    let key = lower(clean);
+    if (contains(key, "linkedin.com") or contains(key, "github.com") or starts_with(key, "http") or starts_with(key, "www.")) {
+      return clean;
+    }
+    if (contains(key, ".in/") or contains(key, ".com/") or contains(key, ".net/")) {
+      return clean;
+    }
+  }
+  return "";
+}
+
+fn split_fields(line: string) -> list<string> {
+  let parts = [];
+  if (contains(line, "|")) {
+    parts = split(line, "|");
+  } else {
+    if (contains(line, " at ")) {
+      parts = split(line, " at ");
+    } else {
+      push(parts, line);
+    }
+  }
+  let out = [];
+  for (part in parts) {
+    let clean = trim(part);
+    if (len(clean) > 0) {
+      push(out, clean);
+    }
+  }
+  return out;
+}
+
+fn join_rest(parts, from: number) -> string {
+  let out = [];
+  for (i in from..len(parts)) {
+    push(out, parts[i]);
+  }
+  return join(out, " | ");
+}
+
+fn leftover_word(line: string, email: string, phone: string, link: string) -> string {
+  let pieces = split(line, "|");
+  for (piece in pieces) {
+    let clean = trim(piece);
+    if (len(clean) == 0 or clean == email or clean == phone or clean == link) {
+      continue;
+    }
+    if (contains(clean, "@") or digit_count(clean) >= 8) {
+      continue;
+    }
+    if (contains(clean, ".") and !contains(clean, " ")) {
+      continue;
+    }
+    return clean;
+  }
+  return "";
+}
+
+export fn parse_text(text: string) -> map<any> {
+  let cv = model.empty();
+  let notes = [];
+  let all = lines_of(text);
+  let header = [];
+  let index = 0;
+  while (index < len(all) and heading_of(all[index]) == "") {
+    push(header, all[index]);
+    index = index + 1;
+  }
+  let name_taken = false;
+  for (line in header) {
+    let touched = false;
+    let email = find_email(line);
+    if (len(email) > 0) {
+      if (len(cv.email) == 0) {
+        cv.email = email;
+      }
+      touched = true;
+    }
+    let phone = find_phone(line);
+    if (len(phone) > 0) {
+      if (len(cv.phone) == 0) {
+        cv.phone = phone;
+      }
+      touched = true;
+    }
+    let link = find_link(line);
+    if (len(link) > 0) {
+      if (len(cv.link) == 0) {
+        cv.link = link;
+      }
+      touched = true;
+    }
+    if (touched) {
+      let leftover = leftover_word(line, email, phone, link);
+      if (len(leftover) > 0 and len(cv.city) == 0) {
+        cv.city = leftover;
+      }
+      continue;
+    }
+    if (!name_taken and len(line) < 60) {
+      cv.name = line;
+      name_taken = true;
+      continue;
+    }
+    if (len(cv.role) == 0 and len(line) < 80) {
+      cv.role = line;
+      continue;
+    }
+    if (len(cv.city) == 0) {
+      cv.city = line;
+    }
+  }
+  while (index < len(all)) {
+    let heading = heading_of(all[index]);
+    index = index + 1;
+    let kind = section_kind(heading);
+    let body = [];
+    while (index < len(all) and heading_of(all[index]) == "") {
+      push(body, all[index]);
+      index = index + 1;
+    }
+    if (kind == "summary") {
+      let joined = join(body, " ");
+      if (len(cv.summary) == 0) {
+        cv.summary = joined;
+      }
+    }
+    if (kind == "skills") {
+      let found = [];
+      for (line in body) {
+        let pieces = split(replace(replace(line, ";", ","), "|", ","), ",");
+        for (piece in pieces) {
+          let clean = bullet_of(piece);
+          if (len(clean) > 0 and len(clean) < 40) {
+            push(found, clean);
+          }
+        }
+      }
+      cv.skills = found;
+    }
+    if (kind == "experience") {
+      cv.experience = read_history(body, true);
+    }
+    if (kind == "education") {
+      cv.education = read_history(body, false);
+    }
+    if (kind == "projects") {
+      let found = [];
+      for (line in body) {
+        if (is_bullet(line)) {
+          continue;
+        }
+        let parts = split_fields(line);
+        if (len(parts) == 0) {
+          continue;
+        }
+        let project = { name: parts[0], detail: "", link: "" };
+        if (len(parts) > 1) {
+          if (contains(parts[1], ".") and !contains(parts[1], " ")) {
+            project.link = parts[1];
+            project.detail = join_rest(parts, 2);
+          } else {
+            project.detail = join_rest(parts, 1);
+          }
+        }
+        push(found, project);
+      }
+      cv.projects = found;
+    }
+  }
+  if (len(cv.name) == 0) {
+    push(notes, "no name found");
+  }
+  if (len(cv.email) == 0 and len(cv.phone) == 0) {
+    push(notes, "no email or phone found");
+  }
+  if (len(cv.experience) == 0) {
+    push(notes, "no work history found");
+  }
+  return { cv: cv, notes: notes, lines: len(all) };
+}
+
+fn read_history(body, with_bullets: boolean) -> list<any> {
+  let entries = [];
+  let current: any = nil;
+  for (line in body) {
+    if (is_bullet(line) and with_bullets) {
+      if (current != nil) {
+        push(current.bullets, bullet_of(line));
+      }
+      continue;
+    }
+    let parts = split_fields(line);
+    let has_date = looks_like_date(line);
+    if (current != nil and len(current.bullets) == 0 and len(current.company) == 0 and !has_date) {
+      current.company = line;
+      continue;
+    }
+    if (current != nil and len(current.bullets) == 0 and len(current.company) > 0 and !has_date) {
+      push(current.bullets, line);
+      continue;
+    }
+    let entry = { title: "", company: "", dates: "", course: "", school: "", bullets: [] };
+    if (with_bullets) {
+      entry.title = parts[0];
+      if (len(parts) == 2) {
+        if (looks_like_date(parts[1])) {
+          entry.dates = parts[1];
+        } else {
+          entry.company = parts[1];
+        }
+      }
+      if (len(parts) > 2) {
+        entry.company = parts[1];
+        entry.dates = join_rest(parts, 2);
+      }
+    } else {
+      entry.course = parts[0];
+      if (len(parts) == 2) {
+        if (looks_like_date(parts[1])) {
+          entry.dates = parts[1];
+        } else {
+          entry.school = parts[1];
+        }
+      }
+      if (len(parts) > 2) {
+        entry.school = parts[1];
+        entry.dates = join_rest(parts, 2);
+      }
+    }
+    push(entries, entry);
+    current = entry;
+  }
+  return entries;
+}

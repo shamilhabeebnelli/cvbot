@@ -1,0 +1,154 @@
+module model;
+
+export fn empty() -> map<any> {
+  return {
+    name: "",
+    role: "",
+    email: "",
+    phone: "",
+    city: "",
+    link: "",
+    summary: "",
+    experience: [],
+    education: [],
+    skills: [],
+    projects: []
+  };
+}
+
+export fn filled(value: any) -> boolean {
+  if (value == nil) {
+    return false;
+  }
+  if (type(value) == "string") {
+    return len(trim(value)) > 0;
+  }
+  if (type(value) == "list") {
+    return len(value) > 0;
+  }
+  return true;
+}
+
+export fn contact_line(cv) -> string {
+  let parts = [];
+  if (filled(cv.email)) {
+    push(parts, cv.email);
+  }
+  if (filled(cv.phone)) {
+    push(parts, cv.phone);
+  }
+  if (filled(cv.city)) {
+    push(parts, cv.city);
+  }
+  if (filled(cv.link)) {
+    push(parts, cv.link);
+  }
+  return join(parts, " | ");
+}
+
+export fn skill_line(cv) -> string {
+  return join(cv.skills, ", ");
+}
+
+export fn blocks(cv) -> list<map<any>> {
+  let out = [];
+  if (filled(cv.name)) {
+    push(out, { kind: "name", text: cv.name });
+  }
+  if (filled(cv.role)) {
+    push(out, { kind: "contact", text: cv.role });
+  }
+  let contact = contact_line(cv);
+  if (len(contact) > 0) {
+    push(out, { kind: "contact", text: contact });
+  }
+  if (filled(cv.summary)) {
+    push(out, { kind: "heading", text: "SUMMARY" });
+    push(out, { kind: "para", text: cv.summary });
+  }
+  if (len(cv.experience) > 0) {
+    push(out, { kind: "heading", text: "EXPERIENCE" });
+    for (job in cv.experience) {
+      let title = job.title;
+      if (!filled(title)) {
+        title = job.company;
+      }
+      push(out, { kind: "role", text: title });
+      let meta = [];
+      if (filled(job.company) and filled(job.title)) {
+        push(meta, job.company);
+      }
+      if (filled(job.dates)) {
+        push(meta, job.dates);
+      }
+      if (len(meta) > 0) {
+        push(out, { kind: "meta", text: join(meta, " | ") });
+      }
+      for (line in job.bullets) {
+        if (filled(line)) {
+          push(out, { kind: "bullet", text: "- " + trim(line) });
+        }
+      }
+    }
+  }
+  if (len(cv.education) > 0) {
+    push(out, { kind: "heading", text: "EDUCATION" });
+    for (item in cv.education) {
+      push(out, { kind: "role", text: item.course });
+      let meta = [];
+      if (filled(item.school)) {
+        push(meta, item.school);
+      }
+      if (filled(item.dates)) {
+        push(meta, item.dates);
+      }
+      if (len(meta) > 0) {
+        push(out, { kind: "meta", text: join(meta, " | ") });
+      }
+    }
+  }
+  if (len(cv.skills) > 0) {
+    push(out, { kind: "heading", text: "SKILLS" });
+    push(out, { kind: "para", text: skill_line(cv) });
+  }
+  if (len(cv.projects) > 0) {
+    push(out, { kind: "heading", text: "PROJECTS" });
+    for (project in cv.projects) {
+      push(out, { kind: "role", text: project.name });
+      let detail = project.detail;
+      if (filled(project.link)) {
+        if (filled(detail)) {
+          detail = detail + " | " + project.link;
+        } else {
+          detail = project.link;
+        }
+      }
+      if (filled(detail)) {
+        push(out, { kind: "para", text: detail });
+      }
+    }
+  }
+  return out;
+}
+
+export fn missing(cv) -> list<string> {
+  let gaps = [];
+  if (!filled(cv.name)) {
+    push(gaps, "name");
+  }
+  if (!filled(cv.email) and !filled(cv.phone)) {
+    push(gaps, "contact");
+  }
+  if (len(cv.experience) == 0 and len(cv.education) == 0) {
+    push(gaps, "history");
+  }
+  return gaps;
+}
+
+export fn plain_text(cv) -> string {
+  let out = [];
+  for (block in blocks(cv)) {
+    push(out, block.text);
+  }
+  return join(out, "\n");
+}
