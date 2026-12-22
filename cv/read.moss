@@ -802,7 +802,7 @@ fn trailer_root(data, codes) -> number {
 }
 
 export fn looks_like_text(text: string) -> boolean {
-  let letters = 0;
+  let plain = 0;
   let total = len(text);
   if (total < 40) {
     return false;
@@ -811,10 +811,10 @@ export fn looks_like_text(text: string) -> boolean {
     let letter = text[i];
     let code = code_of(letter);
     if ((code >= 65 and code <= 90) or (code >= 97 and code <= 122) or code == 32 or code == 10 or code == 46 or code == 44 or code == 45) {
-      letters = letters + 1;
+      plain = plain + 1;
     }
   }
-  return letters * 10 >= total * 8;
+  return plain * 10 >= total * 8;
 }
 
 export fn text_from_pdf(data) -> result<string> {
