@@ -1,0 +1,142 @@
+module crc;
+
+let nibbles = [];
+
+fn build_nibbles() {
+  let table = [];
+  for (a in 0..16) {
+    let row = [];
+    for (b in 0..16) {
+      let value = 0;
+      let bit = 1;
+      for (i in 0..4) {
+        let left = floor(a / bit) % 2;
+        let right = floor(b / bit) % 2;
+        if (left != right) {
+          value = value + bit;
+        }
+        bit = bit * 2;
+      }
+      push(row, value);
+    }
+    push(table, row);
+  }
+  return table;
+}
+
+fn table_of_nibbles() {
+  if (len(nibbles) == 0) {
+    nibbles = build_nibbles();
+  }
+  return nibbles;
+}
+
+export fn xor8(a: number, b: number) -> number {
+  let grid = table_of_nibbles();
+  let high = grid[floor(a / 16) % 16][floor(b / 16) % 16];
+  let low = grid[a % 16][b % 16];
+  return high * 16 + low;
+}
+
+export fn xor32(a: number, b: number) -> number {
+  let out = 0;
+  let scale = 1;
+  let left = a;
+  let right = b;
+  for (i in 0..4) {
+    out = out + xor8(left % 256, right % 256) * scale;
+    left = floor(left / 256);
+    right = floor(right / 256);
+    scale = scale * 256;
+  }
+  return out;
+}
+
+let poly_table = [];
+
+fn build_poly_table() {
+  let table = [];
+  for (n in 0..256) {
+    let value = n;
+    for (k in 0..8) {
+      if (value % 2 == 1) {
+        value = xor32(floor(value / 2), 3988292384);
+      } else {
+        value = floor(value / 2);
+      }
+    }
+    push(table, value);
+  }
+  return table;
+}
+
+fn poly_table_of() {
+  if (len(poly_table) == 0) {
+    poly_table = build_poly_table();
+  }
+  return poly_table;
+}
+
+export fn start() -> number {
+  return 4294967295;
+}
+
+export fn step(state: number, byte: number) -> number {
+  let table = poly_table_of();
+  let index = xor8(state % 256, byte % 256);
+  return xor32(floor(state / 256), table[index]);
+}
+
+export fn finish(state: number) -> number {
+  return xor32(state, 4294967295);
+}
+
+export fn of_codes(codes) -> number {
+  let state = start();
+  for (code in codes) {
+    state = step(state, code);
+  }
+  return finish(state);
+}
+
+export fn of_text(text: string) -> number {
+  let state = start();
+  for (i in 0..len(text)) {
+    state = step(state, code_at(text, i));
+  }
+  return finish(state);
+}
+
+let ascii = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+let positions = {};
+
+fn build_positions() {
+  let table = {};
+  for (i in 0..len(ascii)) {
+    table[ascii[i]] = i + 32;
+  }
+  table["\t"] = 9;
+  table["\n"] = 10;
+  table["\r"] = 13;
+  return table;
+}
+
+export fn code_at(text: string, index: number) -> number {
+  if (len(keys(positions)) == 0) {
+    positions = build_positions();
+  }
+  let letter = text[index];
+  if (has(positions, letter)) {
+    return positions[letter];
+  }
+  return 63;
+}
+
+export fn is_ascii(text: string) -> boolean {
+  for (i in 0..len(text)) {
+    if (!has(positions, text[i])) {
+      return false;
+    }
+  }
+  return true;
+}

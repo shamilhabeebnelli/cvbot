@@ -1,0 +1,88 @@
+module zip;
+
+import "./crc.moss" as crc;
+
+fn put(target, value: number, count: number) {
+  let left = value;
+  for (i in 0..count) {
+    push(target, left % 256);
+    left = floor(left / 256);
+  }
+  return nil;
+}
+
+fn put_name(target, name: string) {
+  for (i in 0..len(name)) {
+    push(target, crc.code_at(name, i));
+  }
+  return nil;
+}
+
+export fn build(entries) -> result<map<any>> {
+  let out = [];
+  let directory = [];
+  let offset = 0;
+  for (entry in entries) {
+    let data = entry.data;
+    let codes = bytes_codes(data);
+    let size = bytes_len(data);
+    let hash = crc.of_codes(codes);
+    push(out, 80);
+    push(out, 75);
+    push(out, 3);
+    push(out, 4);
+    put(out, 20, 2);
+    put(out, 0, 2);
+    put(out, 0, 2);
+    put(out, 0, 2);
+    put(out, 33, 2);
+    put(out, hash, 4);
+    put(out, size, 4);
+    put(out, size, 4);
+    put(out, len(entry.name), 2);
+    put(out, 0, 2);
+    put_name(out, entry.name);
+    for (code in codes) {
+      push(out, code);
+    }
+    push(directory, 80);
+    push(directory, 75);
+    push(directory, 1);
+    push(directory, 2);
+    put(directory, 20, 2);
+    put(directory, 20, 2);
+    put(directory, 0, 2);
+    put(directory, 0, 2);
+    put(directory, 0, 2);
+    put(directory, 33, 2);
+    put(directory, hash, 4);
+    put(directory, size, 4);
+    put(directory, size, 4);
+    put(directory, len(entry.name), 2);
+    put(directory, 0, 2);
+    put(directory, 0, 2);
+    put(directory, 0, 2);
+    put(directory, 0, 2);
+    put(directory, 0, 4);
+    put(directory, offset, 4);
+    put_name(directory, entry.name);
+    offset = offset + 30 + len(entry.name) + size;
+  }
+  let count = len(entries);
+  let head = bytes_from_codes(out);
+  let index = bytes_from_codes(directory);
+  let end = [];
+  push(end, 80);
+  push(end, 75);
+  push(end, 5);
+  push(end, 6);
+  put(end, 0, 2);
+  put(end, 0, 2);
+  put(end, count, 2);
+  put(end, count, 2);
+  put(end, bytes_len(index), 4);
+  put(end, offset, 4);
+  put(end, 0, 2);
+  let tail = bytes_from_codes(end);
+  return ok({ data: bytes_join([head, index, tail]), size: offset + bytes_len(index) + 22, entries: count });
+}
