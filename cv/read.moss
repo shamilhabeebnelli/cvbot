@@ -269,11 +269,19 @@ export fn content_text(content: string) -> string {
 }
 
 export fn text_from_pdf(data) -> result<string> {
+  return text_from_pdf_within(data, 20);
+}
+
+export fn text_from_pdf_within(data, seconds: number) -> result<string> {
+  let started = clock();
   let codes = bytes_codes(data);
   let pages = [];
   let cursor = 0;
   let found = 0;
   while (true) {
+    if (clock() - started > seconds) {
+      return err("that file took too long to read");
+    }
     let start = find_from(codes, [115, 116, 114, 101, 97, 109], cursor);
     if (start < 0) {
       break;

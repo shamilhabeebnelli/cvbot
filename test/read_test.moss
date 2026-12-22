@@ -37,3 +37,16 @@ test("content streams give up their strings", fn () {
   assert_true(contains(text, "one"));
   assert_true(contains(text, "two"));
 });
+
+test("a file that runs past the time budget is refused", fn () {
+  let built = pdf.build(model.blocks(sample.cv()));
+  let text = read.text_from_pdf_within(bytes_from_text(built.text), 0);
+  assert_true(is_err(text));
+  assert_true(contains(error_of(text), "too long"));
+});
+
+test("the budget does not touch a normal file", fn () {
+  let built = pdf.build(model.blocks(sample.cv()));
+  let text = read.text_from_pdf_within(bytes_from_text(built.text), 20);
+  assert_true(is_ok(text));
+});
