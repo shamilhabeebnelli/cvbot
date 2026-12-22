@@ -783,6 +783,76 @@ fn stream_of(data, codes, offset: number) -> any {
   return slice_bytes(data, body, stop - body);
 }
 
+fn ascii85_codes(codes, start: number, stop: number) -> list<number> {
+  let out = [];
+  let group = [];
+  let i = start;
+  while (i < stop) {
+    let c = codes[i];
+    i = i + 1;
+    if (c == 126) {
+      break;
+    }
+    if (c == 32 or c == 10 or c == 13 or c == 9) {
+      continue;
+    }
+    if (c == 122 and len(group) == 0) {
+      push(out, 0);
+      push(out, 0);
+      push(out, 0);
+      push(out, 0);
+      continue;
+    }
+    if (c < 33 or c > 117) {
+      continue;
+    }
+    push(group, c - 33);
+    if (len(group) == 5) {
+      let value = 0;
+      for (digit in group) {
+        value = value * 85 + digit;
+      }
+      push(out, floor(value / 16777216) % 256);
+      push(out, floor(value / 65536) % 256);
+      push(out, floor(value / 256) % 256);
+      push(out, value % 256);
+      group = [];
+    }
+  }
+  if (len(group) > 1) {
+    let kept = len(group);
+    while (len(group) < 5) {
+      push(group, 84);
+    }
+    let value = 0;
+    for (digit in group) {
+      value = value * 85 + digit;
+    }
+    let tail = [floor(value / 16777216) % 256, floor(value / 65536) % 256, floor(value / 256) % 256, value % 256];
+    for (j in 0..kept - 1) {
+      push(out, tail[j]);
+    }
+  }
+  return out;
+}
+
+fn looks_ascii85(codes) -> boolean {
+  let seen = 0;
+  let i = 0;
+  while (i < len(codes) and seen < 24) {
+    let c = codes[i];
+    i = i + 1;
+    if (c == 32 or c == 10 or c == 13 or c == 9) {
+      continue;
+    }
+    if (c < 33 or c > 117) {
+      return false;
+    }
+    seen = seen + 1;
+  }
+  return seen >= 24;
+}
+
 fn stream_text(raw) -> any {
   if (raw == nil) {
     return nil;
@@ -792,6 +862,24 @@ fn stream_text(raw) -> any {
     let text = bytes_text(unwrap(flat));
     if (is_ok(text)) {
       return unwrap(text);
+    }
+  }
+  let codes = bytes_codes(raw);
+  if (looks_ascii85(codes)) {
+    let decoded = ascii85_codes(codes, 0, len(codes));
+    if (len(decoded) > 0) {
+      let packed = bytes_from_codes(decoded);
+      let inner = inflate(packed);
+      if (is_ok(inner)) {
+        let text = bytes_text(unwrap(inner));
+        if (is_ok(text)) {
+          return unwrap(text);
+        }
+      }
+      let loose = bytes_text(packed);
+      if (is_ok(loose)) {
+        return unwrap(loose);
+      }
     }
   }
   let plain = bytes_text(raw);
