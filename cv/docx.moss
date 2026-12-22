@@ -1,0 +1,97 @@
+module docx;
+
+import "./zip.moss" as zip;
+
+fn xml_escape(text: string) -> string {
+  let out = replace(text, "&", "&amp;");
+  out = replace(out, "<", "&lt;");
+  out = replace(out, ">", "&gt;");
+  out = replace(out, "\"", "&quot;");
+  return out;
+}
+
+fn half_points(size: number) -> number {
+  return floor(size * 2 + 0.5);
+}
+
+fn twips(points: number) -> number {
+  return floor(points * 20 + 0.5);
+}
+
+fn paragraph(text: string, size: number, bold: boolean, italic: boolean, before: number, indent: number) -> string {
+  let out = "<w:p><w:pPr>";
+  if (before > 0) {
+    out = out + "<w:spacing w:before=\"" + str(twips(before)) + "\" w:after=\"0\"/>";
+  } else {
+    out = out + "<w:spacing w:after=\"0\"/>";
+  }
+  if (indent > 0) {
+    out = out + "<w:ind w:left=\"" + str(twips(indent)) + "\"/>";
+  }
+  out = out + "</w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>";
+  if (bold) {
+    out = out + "<w:b/>";
+  }
+  if (italic) {
+    out = out + "<w:i/>";
+  }
+  out = out + "<w:sz w:val=\"" + str(half_points(size)) + "\"/><w:szCs w:val=\"" + str(half_points(size)) + "\"/></w:rPr>";
+  out = out + "<w:t xml:space=\"preserve\">" + xml_escape(text) + "</w:t></w:r></w:p>";
+  return out;
+}
+
+export fn body_xml(blocks) -> string {
+  let out = "";
+  for (block in blocks) {
+    if (block.kind == "name") {
+      out = out + paragraph(block.text, 19, true, false, 0, 0);
+    }
+    if (block.kind == "contact") {
+      out = out + paragraph(block.text, 9, false, false, 2, 0);
+    }
+    if (block.kind == "heading") {
+      out = out + paragraph(block.text, 10, true, false, 11, 0);
+    }
+    if (block.kind == "role") {
+      out = out + paragraph(block.text, 10.5, true, false, 7, 0);
+    }
+    if (block.kind == "meta") {
+      out = out + paragraph(block.text, 9.5, false, true, 1, 0);
+    }
+    if (block.kind == "para") {
+      out = out + paragraph(block.text, 10, false, false, 2, 0);
+    }
+    if (block.kind == "bullet") {
+      out = out + paragraph(block.text, 10, false, false, 1, 12);
+    }
+  }
+  return out;
+}
+
+export fn document_xml(blocks) -> string {
+  let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>";
+  let tail = "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>";
+  return head + body_xml(blocks) + tail;
+}
+
+fn types_xml() -> string {
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/></Types>";
+}
+
+fn rels_xml() -> string {
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>";
+}
+
+fn core_xml() -> string {
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:creator></dc:creator><cp:lastModifiedBy></cp:lastModifiedBy></cp:coreProperties>";
+}
+
+export fn build(blocks) -> result<map<any>> {
+  let entries = [
+    { name: "[Content_Types].xml", data: bytes_from_text(types_xml()) },
+    { name: "_rels/.rels", data: bytes_from_text(rels_xml()) },
+    { name: "docProps/core.xml", data: bytes_from_text(core_xml()) },
+    { name: "word/document.xml", data: bytes_from_text(document_xml(blocks)) }
+  ];
+  return zip.build(entries);
+}
