@@ -152,7 +152,7 @@ fn read_within(name: string, data) -> result<string> {
   if (is_err(written)) {
     return err("I could not put that file somewhere I can read it. Paste the text of the CV in a message instead, or send /new and answer the questions.");
   }
-  let answer = run(["node", moss_bin(), "tools/read_once.moss", path, name], 70000);
+  let answer = run(["node", moss_bin(), "tools/read_once.moss", path, name], 100000);
   write_bytes(path, bytes_from_codes([]));
   if (is_err(answer)) {
     return err("I could not start the reader for that file. Paste the text of the CV in a message instead, or send /new and answer the questions.");

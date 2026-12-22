@@ -149,13 +149,27 @@ fn better(a, b) -> map<any> {
   return a;
 }
 
+fn mostly_other_script(text: string) -> boolean {
+  let wide = 0;
+  let ascii_letters = 0;
+  for (i in 0..len(text)) {
+    let letter = text[i];
+    if ((letter >= "A" and letter <= "Z") or (letter >= "a" and letter <= "z")) {
+      ascii_letters = ascii_letters + 1;
+    } else if (letter_ish(letter)) {
+      wide = wide + 1;
+    }
+  }
+  return wide > ascii_letters;
+}
+
 fn read_page(path: string, budget: number) -> map<any> {
   let first = read_image(path, "eng", "3", budget);
   if (first.words < min_words) {
     let second = read_image(path, "eng", "6", budget);
     first = better(first, second);
   }
-  if ((first.words < min_words or first.confidence < 70) and first.confidence >= 35) {
+  if ((first.words < min_words or first.confidence < 70) and first.confidence >= 35 and mostly_other_script(first.text)) {
     let malayalam = read_image(path, "mal", "3", budget);
     if (malayalam.words >= min_words and malayalam.confidence > first.confidence + malayalam_margin) {
       first = malayalam;
@@ -266,11 +280,21 @@ export fn text_of(name: string, data) -> result<string> {
   }
   let kind = read.kind_of(name, data);
   let plain = read.text_of(name, data);
-  if (is_ok(plain)) {
+  if (is_ok(plain) and len(trim(unwrap(plain))) >= 120) {
     return plain;
   }
-  if (kind == "pdf" and contains(error_of(plain), "only pictures")) {
-    return from_pages(data);
+  if (kind == "pdf") {
+    let seen = from_pages(data);
+    if (is_ok(seen)) {
+      return seen;
+    }
+    if (is_ok(plain)) {
+      return plain;
+    }
+    return err("I could not read that pdf either way: the text layer did not come out (" + error_of(plain) + ") and reading the pages as pictures did not work either (" + error_of(seen) + "). Paste the text of the CV in a message instead, or send /new and answer the questions.");
+  }
+  if (is_ok(plain)) {
+    return plain;
   }
   return err("I could not read the text in that file: " + error_of(plain) + ". Paste the text of the CV in a message instead, or send /new and answer the questions.");
 }

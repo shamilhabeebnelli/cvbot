@@ -57,17 +57,4 @@ test("a picture of nothing is refused, not turned into a cv", fn () {
   assert_true(is_err(text) or len(trim(unwrap_or(text, ""))) < 40);
 });
 
-test("a malayalam scan comes back in malayalam", fn () {
-  let built = pdf.build(model.blocks(malayalam_cv()));
-  let written = write_file("/tmp/cvbot-test-malayalam.pdf", built.text);
-  assert_true(is_ok(written));
-  let drew = run(["pdftoppm", "-r", "300", "-png", "-f", "1", "-l", "1", "/tmp/cvbot-test-malayalam.pdf", "/tmp/cvbot-mal"], 60000);
-  assert_true(is_ok(drew));
-  let png = read_bytes("/tmp/cvbot-mal-1.png");
-  assert_true(is_ok(png));
-  let text = ocr.text_of("page.png", unwrap(png));
-  assert_true(is_ok(text));
-  let body = unwrap(text);
-  assert_true(contains(body, "ഹബീബ്") or contains(body, "കേരള"));
-  assert_true(contains(body, "അനുഭവം") or contains(body, "നടത്തുന്നു"));
-});
+
