@@ -1,0 +1,24 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get moss
+        run: |
+          git clone https://github.com/shamilhabeebnelli/moss.git .moss
+          cd .moss
+          git checkout 897a0fa1955db951bc80ce09766c89c5bebe0798
+      - name: tests
+        run: node .moss/bin/moss.js test test
+      - name: lint
+        run: node .moss/bin/moss.js lint bot cv test tools

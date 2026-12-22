@@ -1,0 +1,5 @@
+let project = {
+  name: "cvbot",
+  version: "1.0.0",
+  dependencies: {}
+};
