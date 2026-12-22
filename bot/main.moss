@@ -139,6 +139,73 @@ fn on_callback(token: string, query) {
   return nil;
 }
 
+fn store_path() -> string {
+  let given = env("SESSION_FILE");
+  if (given == nil) {
+    return "sessions.json";
+  }
+  return given;
+}
+
+fn save_sessions() {
+  let plain = {};
+  for (key in keys(sessions)) {
+    let state = sessions[key];
+    plain[key] = { step: state.step, cv: state.cv, draft: state.draft, education: state.education, job: state.job, report: state.report, notes: state.notes };
+  }
+  let written = write_file(store_path(), json_stringify(plain));
+  if (is_err(written)) {
+    print "could not save sessions: " + error_of(written);
+  }
+  return nil;
+}
+
+fn load_sessions() {
+  let raw = read_bytes(store_path());
+  if (is_err(raw)) {
+    return nil;
+  }
+  let text = bytes_text(unwrap(raw));
+  if (is_err(text)) {
+    return nil;
+  }
+  let parsed = json_parse(unwrap(text));
+  if (type(parsed) != "map") {
+    return nil;
+  }
+  for (key in keys(parsed)) {
+    let saved = parsed[key];
+    if (type(saved) != "map") {
+      continue;
+    }
+    let state = flow.new_state();
+    if (saved.step != nil) {
+      state.step = saved.step;
+    }
+    if (saved.cv != nil) {
+      state.cv = saved.cv;
+    }
+    if (saved.draft != nil) {
+      state.draft = saved.draft;
+    }
+    if (saved.education != nil) {
+      state.education = saved.education;
+    }
+    if (saved.job != nil) {
+      state.job = saved.job;
+    }
+    if (saved.report != nil) {
+      state.report = saved.report;
+    }
+    if (saved.notes != nil) {
+      state.notes = saved.notes;
+    }
+    sessions[key] = state;
+  }
+  print "restored " + str(len(keys(parsed))) + " conversations";
+  return nil;
+}
+
 fn handle(token: string, update) {
   if (update.message != nil) {
     on_message(token, update.message);
@@ -152,6 +219,7 @@ fn handle(token: string, update) {
 if (bot_token == nil) {
   print "set BOT_TOKEN to the token @BotFather gave you, then start again";
 } else {
+  load_sessions();
   print "listening";
   let offset = 0;
   let failures = 0;
@@ -171,6 +239,7 @@ if (bot_token == nil) {
       for (update in updates) {
         offset = update.update_id + 1;
         handle(bot_token, update);
+        save_sessions();
       }
     }
   }
