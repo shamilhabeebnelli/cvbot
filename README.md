@@ -95,6 +95,8 @@ node ../moss/bin/moss.js test test
 
 76 cases: the CRC32 against known values, the ZIP structure, the PDF objects and cross reference offsets, word wrapping, accent folding, the text parser, the tailoring order, the layout checks, the zip reader and the PDF text extractor, a character map that points outside Unicode, the Malayalam font, the glyph reordering and the round trip of a Malayalam CV through the reader, the update book that keeps one document to one acknowledgement, a scanned PDF, a photographed page, a blank page and a Malayalam scan through OCR, and the whole question flow from the first question to a built file.
 
+Every fixture in `test/fixtures` is synthetic: invented names and contact details, made by us, so no real person's CV is in this public repository. Do not add a real document here for any reason.
+
 The OCR cases need `tesseract-ocr`, `tesseract-ocr-data-eng`, `tesseract-ocr-data-mal` and `poppler-utils`; CI installs them.
 
 `tools/emit.moss` builds the sample CV from `tools/sample.moss` and prints it, which is how the sample files in `samples/` were made.

@@ -67,3 +67,15 @@ test("the malayalam model reads a malayalam page when it is asked for", fn () {
   assert_true(reading.words >= 5);
   assert_true(contains(reading.text, "കേരള") or contains(reading.text, "ഹബീബ്"));
 });
+
+test("a three page cv with an embedded type0 font reads back through the ladder", fn () {
+  let cv = malayalam_cv();
+  cv.summary = cv.summary + " " + cv.summary + " " + cv.summary;
+  cv.experience = [cv.experience[0], cv.experience[0], cv.experience[0], cv.experience[0]];
+  cv.skills = ["വിൽപ്പന", "ഉപഭോക്തൃ സേവനം", "MS Office", "Routing", "Excel", "Inventory"];
+  let built = pdf.build(model.blocks(cv));
+  assert_true(built.pages >= 1);
+  let text = ocr.text_of("cv.pdf", bytes_from_text(built.text));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "ഹബീബ്"));
+});
