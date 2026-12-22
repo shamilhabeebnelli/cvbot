@@ -73,11 +73,14 @@ fn find_until(codes, pattern, start: number, limit: number) -> number {
       }
     }
     let hit = true;
-    for (k in 0..len(pattern)) {
+    let k = 0;
+    let width = len(pattern);
+    while (k < width) {
       if (codes[i + k] != pattern[k]) {
         hit = false;
         break;
       }
+      k = k + 1;
     }
     if (hit) {
       return i;
@@ -92,11 +95,14 @@ fn find_from(codes, pattern, start: number) -> number {
   let i = start;
   while (i <= limit) {
     let hit = true;
-    for (k in 0..len(pattern)) {
+    let k = 0;
+    let width = len(pattern);
+    while (k < width) {
       if (codes[i + k] != pattern[k]) {
         hit = false;
         break;
       }
+      k = k + 1;
     }
     if (hit) {
       return i;
@@ -119,11 +125,14 @@ fn find_back(codes, pattern, start: number) -> number {
       }
     }
     let hit = true;
-    for (k in 0..len(pattern)) {
+    let k = 0;
+    let width = len(pattern);
+    while (k < width) {
       if (byte_at(codes, i + k) != pattern[k]) {
         hit = false;
         break;
       }
+      k = k + 1;
     }
     if (hit) {
       return i;
@@ -667,9 +676,10 @@ fn object_text(data, codes, offset: number) -> string {
     return "";
   }
   let body = head + 3;
-  let window = body + 3000;
+  let window = body + 8000;
+  let finish = body + 20000;
   let stop = find_until(codes, [115, 116, 114, 101, 97, 109], body, window);
-  let end = find_until(codes, [101, 110, 100, 111, 98, 106], body, window);
+  let end = find_until(codes, [101, 110, 100, 111, 98, 106], body, finish);
   if (end < 0) {
     end = len(codes);
   }
