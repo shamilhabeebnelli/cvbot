@@ -53,7 +53,7 @@ You need Node 20 or newer and a checkout of moss that carries the bytes builtins
 
 ```
 git clone https://github.com/shamilhabeebnelli/moss.git ../moss
-cd ../moss && git checkout 897a0fa1955db951bc80ce09766c89c5bebe0798
+cd ../moss && git checkout cb71fbd
 cd ../cvbot
 BOT_TOKEN=123:abc node ../moss/bin/moss.js bot/main.moss
 ```

@@ -6,7 +6,7 @@ WORKDIR /app
 
 RUN git clone https://github.com/shamilhabeebnelli/moss.git /app/moss \
  && cd /app/moss \
- && git checkout 897a0fa1955db951bc80ce09766c89c5bebe0798
+ && git checkout cb71fbd
 
 COPY . /app/cvbot
 
