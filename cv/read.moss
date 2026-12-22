@@ -53,6 +53,28 @@ export fn kind_of(name: string, data) -> string {
   return "text";
 }
 
+fn find_until(codes, pattern, start: number, limit: number) -> number {
+  let stop = len(codes) - len(pattern);
+  if (limit < stop) {
+    stop = limit;
+  }
+  let i = start;
+  while (i <= stop) {
+    let hit = true;
+    for (k in 0..len(pattern)) {
+      if (codes[i + k] != pattern[k]) {
+        hit = false;
+        break;
+      }
+    }
+    if (hit) {
+      return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
 fn find_from(codes, pattern, start: number) -> number {
   let limit = len(codes) - len(pattern);
   let i = start;
@@ -270,6 +292,17 @@ fn char_from_code(code: number) -> string {
   return "";
 }
 
+fn byte_hex(value: number) -> string {
+  let digits = "0123456789ABCDEF";
+  let out = "";
+  let left = value % 256;
+  for (i in 0..2) {
+    out = digits[left % 16] + out;
+    left = floor(left / 16);
+  }
+  return out;
+}
+
 fn hex_pad(value: number) -> string {
   let digits = "0123456789ABCDEF";
   let out = "";
@@ -336,6 +369,32 @@ export fn parse_cmap(text: string) -> map<any> {
     }
     let block = slice(text, start + 12, stop);
     for (line in split(block, "\n")) {
+      if (contains(line, "[") and contains(line, "]")) {
+        let head = split(slice(line, 0, index_from(line, "[", 0)), ">");
+        if (len(head) < 3) {
+          continue;
+        }
+        let low = hex_number(trim(replace(head[0], "<", "")));
+        let high = hex_number(trim(replace(head[1], "<", "")));
+        if (low < 0 or high < 0 or high < low) {
+          continue;
+        }
+        let inside = slice(line, index_from(line, "[", 0) + 1, index_from(line, "]", 0));
+        let targets = split(inside, ">");
+        let step = 0;
+        for (piece in targets) {
+          let clean = trim(replace(piece, "<", ""));
+          if (len(clean) == 0) {
+            continue;
+          }
+          let code = hex_number(clean);
+          if (code >= 0) {
+            table[hex_pad(low + step)] = char_from_code(code);
+          }
+          step = step + 1;
+        }
+        continue;
+      }
       let marks = split(line, ">");
       if (len(marks) < 3) {
         continue;
@@ -406,7 +465,30 @@ fn font_pairs(text: string) -> list<any> {
   return out;
 }
 
-export fn content_text_with_fonts(content: string, tables) -> string {
+fn code_of(letter: string) -> number {
+  let source = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+  let at = index_from(source, letter, 0);
+  if (at < 0) {
+    return -1;
+  }
+  return at + 32;
+}
+
+export fn decode_bytes(text: string, table) -> string {
+  if (len(keys(table)) == 0 or key_width(table) != 2) {
+    return text;
+  }
+  let parts = [];
+  for (i in 0..len(text)) {
+    let key = byte_hex(code_of(text[i]));
+    if (has(table, key)) {
+      push(parts, table[key]);
+    }
+  }
+  return join(parts, "");
+}
+
+fn content_text_with_fonts(content: string, tables) -> string {
   let parts = [];
   let current = {};
   let pending = "";
@@ -415,7 +497,7 @@ export fn content_text_with_fonts(content: string, tables) -> string {
     let letter = content[i];
     if (letter == "(") {
       let piece = read_string(content, i);
-      push(parts, piece.text);
+      push(parts, decode_bytes(piece.text, current));
       i = piece.next;
       continue;
     }
@@ -550,13 +632,14 @@ fn object_text(data, codes, offset: number) -> string {
   if (offset < 0 or offset >= len(codes)) {
     return "";
   }
-  let head = find_from(codes, [111, 98, 106], offset);
+  let head = find_until(codes, [111, 98, 106], offset, offset + 40);
   if (head < 0) {
     return "";
   }
   let body = head + 3;
-  let stop = find_from(codes, [115, 116, 114, 101, 97, 109], body);
-  let end = find_from(codes, [101, 110, 100, 111, 98, 106], body);
+  let window = body + 8000;
+  let stop = find_until(codes, [115, 116, 114, 101, 97, 109], body, window);
+  let end = find_until(codes, [101, 110, 100, 111, 98, 106], body, window);
   if (end < 0) {
     end = len(codes);
   }
@@ -718,6 +801,22 @@ fn trailer_root(data, codes) -> number {
   return digits_number(codes, start, i);
 }
 
+export fn looks_like_text(text: string) -> boolean {
+  let letters = 0;
+  let total = len(text);
+  if (total < 40) {
+    return false;
+  }
+  for (i in 0..total) {
+    let letter = text[i];
+    let code = code_of(letter);
+    if ((code >= 65 and code <= 90) or (code >= 97 and code <= 122) or code == 32 or code == 10 or code == 46 or code == 44 or code == 45) {
+      letters = letters + 1;
+    }
+  }
+  return letters * 10 >= total * 8;
+}
+
 export fn text_from_pdf(data) -> result<string> {
   return text_from_pdf_within(data, 20);
 }
@@ -752,10 +851,18 @@ export fn text_from_pdf_within(data, seconds: number) -> result<string> {
     if (len(resource_refs) > 0 and has(offsets, str(resource_refs[0]))) {
       resources = object_text(data, codes, offsets[str(resource_refs[0])]);
     }
-    let font_source = resources;
-    let font_refs = refs_after(resources, "/Font", 20);
-    if (len(font_refs) > 0 and has(offsets, str(font_refs[0]))) {
-      font_source = object_text(data, codes, offsets[str(font_refs[0])]);
+    let font_source = "";
+    let font_at = index_from(resources, "/Font", 0);
+    if (font_at >= 0) {
+      let after = slice(resources, font_at, font_at + 600);
+      if (contains(slice(after, 0, 24), "<<")) {
+        font_source = after;
+      } else {
+        let font_refs = refs_after(after, "/Font", 20);
+        if (len(font_refs) > 0 and has(offsets, str(font_refs[0]))) {
+          font_source = object_text(data, codes, offsets[str(font_refs[0])]);
+        }
+      }
     }
     for (pair in font_pairs(font_source)) {
       if (!has(offsets, str(pair.ref))) {
@@ -802,7 +909,11 @@ export fn text_from_pdf_within(data, seconds: number) -> result<string> {
   if (len(out) == 0) {
     return err("there is no text in that pdf, only pictures");
   }
-  return ok(join(out, "\n"));
+  let text = join(out, "\n");
+  if (!looks_like_text(text)) {
+    return err("the text in that pdf is encoded in a way I cannot read");
+  }
+  return ok(text);
 }
 
 export fn text_of(name: string, data) -> result<string> {

@@ -94,6 +94,11 @@ fn on_document(token: string, chat_id: number, document) {
   if (name == nil) {
     name = "";
   }
+  let shown = name;
+  if (len(shown) == 0) {
+    shown = "the file";
+  }
+  chat.send_text(token, chat_id, "Got it. Reading " + shown + " now.");
   let got = chat.get_file(token, document.file_id);
   if (is_err(got)) {
     chat.send_text(token, chat_id, "Telegram would not hand me the file: " + error_of(got));
