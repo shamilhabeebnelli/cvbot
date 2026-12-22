@@ -3,7 +3,6 @@ module main;
 import "./chat.moss" as chat;
 import "./flow.moss" as flow;
 import "./updates.moss" as updates;
-import "../cv/ocr.moss" as ocr;
 
 let bot_token = env("BOT_TOKEN");
 let sessions = {};
@@ -125,7 +124,7 @@ fn read_and_hand(token: string, chat_id: number, name: string, file_id: string, 
     chat.send_text(token, chat_id, "The download failed: " + error_of(fetched));
     return nil;
   }
-  let text = ocr.text_of(name, unwrap(fetched).body);
+  let text = read_within(name, unwrap(fetched).body);
   if (is_err(text)) {
     chat.send_text(token, chat_id, error_of(text));
     return nil;
@@ -137,6 +136,44 @@ fn read_and_hand(token: string, chat_id: number, name: string, file_id: string, 
   state = flow.on_text(state, unwrap(text));
   deliver(token, chat_id, state);
   return nil;
+}
+
+fn moss_bin() -> string {
+  let given = env("MOSS_BIN");
+  if (given == nil) {
+    return "/app/moss/bin/moss.js";
+  }
+  return given;
+}
+
+fn read_within(name: string, data) -> result<string> {
+  let path = "/tmp/cvbot-in-" + str(floor(clock() * 1000)) + ".bin";
+  let written = write_bytes(path, data);
+  if (is_err(written)) {
+    return err("I could not put that file somewhere I can read it. Paste the text of the CV in a message instead, or send /new and answer the questions.");
+  }
+  let answer = run(["node", moss_bin(), "tools/read_once.moss", path, name], 70000);
+  write_bytes(path, bytes_from_codes([]));
+  if (is_err(answer)) {
+    return err("I could not start the reader for that file. Paste the text of the CV in a message instead, or send /new and answer the questions.");
+  }
+  let done = unwrap(answer);
+  if (done.timed_out) {
+    return err("That file took longer than a minute to read, so I stopped. Paste the text of the CV in a message, or send /new and answer the questions.");
+  }
+  let out = bytes_text(done.stdout);
+  if (is_err(out)) {
+    return err("That file did not read properly. Paste the text of the CV in a message instead, or send /new and answer the questions.");
+  }
+  let parsed = parse_json(unwrap(out));
+  if (is_err(parsed)) {
+    return err("That file did not read properly. Paste the text of the CV in a message instead, or send /new and answer the questions.");
+  }
+  let reply = unwrap(parsed);
+  if (reply.ok == true) {
+    return ok(str(reply.text));
+  }
+  return err(str(reply.error));
 }
 
 fn on_callback(token: string, query) {
