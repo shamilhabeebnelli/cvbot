@@ -1,0 +1,133 @@
+import "../cv/docx.moss" as docx;
+import "../cv/model.moss" as model;
+import "../cv/pdf.moss" as pdf;
+import "../cv/read.moss" as read;
+
+fn malayalam_cv() -> map<any> {
+  let cv = model.empty();
+  cv.name = "ഷമീൽ ഹബീബ്";
+  cv.role = "ഹോം അപ്ലയൻസസ് എക്സ്പർട്ട്";
+  cv.email = "shamil@denelli.in";
+  cv.phone = "+91 88483 52895";
+  cv.city = "കോഴിക്കോട്, കേരളം";
+  cv.summary = "കേരളത്തിൽ നിന്നുള്ള സെയിൽസ് എക്സിക്യൂട്ടീവ്. ആറു വർഷത്തെ വിൽപ്പന അനുഭവം.";
+  cv.experience = [{ title: "ഹോം അപ്ലയൻസസ് എക്സ്പർട്ട്", company: "Haier Appliances India", dates: "ജൂൺ 2025 - ഇന്നുവരെ", bullets: ["ഹെയർ ബ്രാൻഡ് സെയിൽസ് നടത്തുന്നു", "ഉപഭോക്തൃ പരാതികൾ പരിഹരിക്കുന്നു"] }];
+  cv.skills = ["വിൽപ്പന", "ഉപഭോക്തൃ സേവനം", "MS Office"];
+  return cv;
+}
+
+fn read_back(text: string) -> string {
+  let got = read.text_from_pdf(bytes_from_text(text));
+  if (is_err(got)) {
+    return "error: " + error_of(got);
+  }
+  return unwrap(got);
+}
+
+test("a malayalam name comes back from the pdf unchanged", fn () {
+  let name = "ഷമീൽ ഹബീബ്";
+  let built = pdf.build([{ kind: "name", text: name }]);
+  let text = read_back(built.text);
+  assert_true(contains(text, name));
+  assert_true(contains(built.text, "????") == false);
+});
+
+test("every line of a malayalam cv comes back in logical order", fn () {
+  let cv = malayalam_cv();
+  let built = pdf.build(model.blocks(cv));
+  let text = read_back(built.text);
+  assert_true(contains(text, "ഷമീൽ ഹബീബ്"));
+  assert_true(contains(text, "കേരളത്തിൽ നിന്നുള്ള സെയിൽസ് എക്സിക്യൂട്ടീവ്"));
+  assert_true(contains(text, "കോഴിക്കോട്, കേരളം"));
+  assert_true(contains(text, "ഉപഭോക്തൃ സേവനം"));
+  assert_true(contains(text, "കേരളത്തിൽ"));
+  assert_true(contains(text, "േകരളത്തിൽ") == false);
+});
+
+test("a mixed line keeps both languages", fn () {
+  let line = "ഷമീൽ ഹബീബ് | Sales Executive | Kozhikode";
+  let built = pdf.build([{ kind: "contact", text: line }]);
+  let text = read_back(built.text);
+  assert_true(contains(text, "ഷമീൽ ഹബീബ്"));
+  assert_true(contains(text, "Sales Executive"));
+  assert_true(contains(text, "Kozhikode"));
+});
+
+test("the pdf carries an embedded type0 font with a to unicode map", fn () {
+  let built = pdf.build(model.blocks(malayalam_cv()));
+  assert_true(contains(built.text, "/Subtype /Type0"));
+  assert_true(contains(built.text, "/Encoding /Identity-H"));
+  assert_true(contains(built.text, "/CIDToGIDMap /Identity"));
+  assert_true(contains(built.text, "/FontFile2"));
+  assert_true(contains(built.text, "/ToUnicode"));
+});
+
+test("the font is embedded whole and keeps its name table", fn () {
+  let face = pdf.font();
+  assert_true(face.ready);
+  assert_true(face.bytes > 100000);
+  let built = pdf.build([{ kind: "name", text: "ഷമീൽ" }]);
+  assert_true(contains(built.text, "/Length1 " + str(face.bytes)));
+});
+
+test("a pre base vowel sign is drawn before its consonant", fn () {
+  let glyphs = pdf.shaped_glyphs("കേ");
+  assert_equal(len(glyphs), 2);
+  assert_equal(glyphs[0], pdf.glyph_of("േ"));
+  assert_equal(glyphs[1], pdf.glyph_of("ക"));
+});
+
+test("a two part vowel keeps both of its parts", fn () {
+  let glyphs = pdf.shaped_glyphs("കൊ");
+  assert_equal(len(glyphs), 3);
+  assert_equal(glyphs[0], pdf.glyph_of("െ"));
+  assert_equal(glyphs[1], pdf.glyph_of("ക"));
+  assert_equal(glyphs[2], pdf.glyph_of("ാ"));
+});
+
+test("a virama stays visible instead of joining", fn () {
+  let glyphs = pdf.shaped_glyphs("ക്ക");
+  assert_equal(len(glyphs), 3);
+  assert_equal(glyphs[1], pdf.glyph_of("്"));
+});
+
+test("widths come from the font and not from the character count", fn () {
+  let measured = pdf.text_width("കേ", "F1", 10);
+  assert_true(measured > 10);
+  assert_true(measured != pdf.text_width("??", "F1", 10));
+});
+
+test("malayalam is kept and a script without a glyph becomes a question mark", fn () {
+  assert_equal(pdf.pdf_text("ഷമീൽ"), "ഷമീൽ");
+  assert_equal(pdf.pdf_text("José"), "Jose");
+  assert_equal(pdf.pdf_text("अ"), "?");
+  assert_true(pdf.covers("ഷ"));
+  assert_true(pdf.covers("अ") == false);
+});
+
+test("the word file keeps malayalam", fn () {
+  let built = docx.build(model.blocks(malayalam_cv()));
+  assert_true(is_ok(built));
+  let text = read.text_from_docx(unwrap(built).data);
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "ഷമീൽ ഹബീബ്"));
+  assert_true(contains(unwrap(text), "കേരളത്തിൽ"));
+});
+
+test("a malayalam cv still fits one page", fn () {
+  let built = pdf.build(model.blocks(malayalam_cv()));
+  assert_equal(built.pages, 1);
+});
+
+test("the pdf stays plain ascii so it can go out as text", fn () {
+  let built = pdf.build(model.blocks(malayalam_cv()));
+  for (i in 0..len(built.text)) {
+    let letter = built.text[i];
+    let code = pdf.code_of(letter);
+    if (code < 0) {
+      assert_equal(letter, "\n");
+    } else {
+      assert_true(code >= 32 and code <= 126);
+    }
+  }
+});

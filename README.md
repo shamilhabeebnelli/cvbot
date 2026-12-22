@@ -11,7 +11,20 @@ Send `/new` and answer the questions, or send `/old` and paste the CV you alread
 - Real selectable text, not a picture of text.
 - One page when the content fits. The layout steps down a size ladder until it does, and only then allows a second page.
 
-The PDF is written by `cv/pdf.moss`: catalog, page tree, three base 14 Helvetica fonts, one content stream per page, a real cross reference table. The DOCX is written by `cv/docx.moss` and `cv/zip.moss`: a stored entry ZIP assembled byte by byte, with the CRC32 computed in moss.
+The PDF is written by `cv/pdf.moss`: catalog, page tree, three Helvetica base fonts for Latin text, Noto Sans Malayalam embedded as a Type0 composite font for everything else, one content stream per page, a real cross reference table. The DOCX is written by `cv/docx.moss` and `cv/zip.moss`: a stored entry ZIP assembled byte by byte, with the CRC32 computed in moss.
+
+## Malayalam and other scripts
+
+A CV can be written in Malayalam, in English, or in both at once, including inside one line.
+
+- `fonts/NotoSansMalayalam-Regular.ttf` is embedded whole, not subsetted, with its own metadata intact. It is under the SIL Open Font License, and the licence is next to it in `fonts/`.
+- The font goes in as a Type0 font with `/Encoding /Identity-H`, a CIDFontType2 descendant, `/CIDToGIDMap /Identity`, a `/W` widths array taken from the font's own `hmtx` table, a `FontDescriptor` with the font file, and a `/ToUnicode` CMap. The text stays real, selectable, extractable text.
+- Line breaking measures Malayalam with the font's own advances, never with a character count, because one visible letter can be several code points.
+- The pre-base vowel signs (െ േ ൈ) and the first half of the two-part signs (ൊ ോ ൌ) are moved in front of their consonant cluster at drawing time, and the two-part signs are split into their two glyphs, so the page reads the way a Malayalam reader expects.
+- Every Malayalam line is wrapped in a marked content span whose `/ActualText` is the line in its original logical order, so extraction gives back the characters in the order they were typed even though the glyphs are drawn in visual order.
+- The font stream is written as hex text, so the whole PDF is plain ASCII. That is why the bot can send it down the same text path it always used.
+
+What it does not do: there is no GSUB or GPOS pass, so consonant conjuncts are not joined into single ligatures. ക്ക, ച്ച, ന്റ, ഞ്ച and the rest are drawn as consonant, visible virama, consonant. It is legible and it extracts correctly, but a shaper would draw them as one joined letter. Reph and the other above-base substitutions are not applied either. The DOCX is unaffected: Word does its own shaping.
 
 ## Commands
 
@@ -49,11 +62,11 @@ A PDF that draws its text through subset fonts with hex encoded strings does not
 
 ## Running it
 
-You need Node 20 or newer and a checkout of moss that carries the bytes builtins (commit `897a0fa`, branch `bytes`).
+You need Node 20 or newer and a checkout of moss that carries the bytes builtins and gives test cases a host with file access (commit `9ceb56f`).
 
 ```
 git clone https://github.com/shamilhabeebnelli/moss.git ../moss
-cd ../moss && git checkout cb71fbd
+cd ../moss && git checkout 9ceb56f
 cd ../cvbot
 BOT_TOKEN=123:abc node ../moss/bin/moss.js bot/main.moss
 ```
@@ -66,7 +79,7 @@ The bot uses the Telegram Bot API, so a token from @BotFather is the only creden
 node ../moss/bin/moss.js test test
 ```
 
-42 cases: the CRC32 against known values, the ZIP structure, the PDF objects and cross reference offsets, word wrapping, accent folding, the text parser, the tailoring order, the layout checks, the zip reader and the PDF text extractor, and the whole question flow from the first question to a built file.
+59 cases: the CRC32 against known values, the ZIP structure, the PDF objects and cross reference offsets, word wrapping, accent folding, the text parser, the tailoring order, the layout checks, the zip reader and the PDF text extractor, the Malayalam font, the glyph reordering and the round trip of a Malayalam CV through the reader, and the whole question flow from the first question to a built file.
 
 `tools/emit.moss` builds the sample CV from `tools/sample.moss` and prints it, which is how the sample files in `samples/` were made.
 
@@ -75,6 +88,7 @@ node ../moss/bin/moss.js test test
 ```
 bot/    the Telegram bot: polling, delivery, the question flow
 cv/     the CV model, the parser, the tailoring, the two writers, the layout checks
+fonts/  the embedded Malayalam font and its licence
 test/   the moss test cases
 tools/  the sample CV and the emit script
 samples/ the sample output

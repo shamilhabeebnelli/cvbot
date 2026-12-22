@@ -22,8 +22,9 @@ export fn check(text: string, pages: number, blocks) -> list<string> {
   if (contains(text, "BT /F1") == false and contains(text, "BT /F2") == false) {
     push(issues, "the document has no text layer");
   }
+  let plain = plain_letters();
   for (i in 0..len(text)) {
-    if (!is_printable(text[i])) {
+    if (!has(plain, text[i])) {
       push(issues, "the document carries a character outside plain ascii");
       break;
     }
@@ -36,20 +37,18 @@ export fn check(text: string, pages: number, blocks) -> list<string> {
   return issues;
 }
 
-fn is_printable(letter: string) -> boolean {
-  let code = char_code(letter);
-  return code == 10 or (code >= 32 and code <= 126);
-}
+let plain: any = nil;
 
-fn char_code(letter: string) -> number {
+fn plain_letters() -> map<any> {
+  if (plain != nil) {
+    return plain;
+  }
   let source = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+  let table = {};
   for (i in 0..len(source)) {
-    if (source[i] == letter) {
-      return i + 32;
-    }
+    table[source[i]] = true;
   }
-  if (letter == "\n") {
-    return 10;
-  }
-  return -1;
+  table["\n"] = true;
+  plain = table;
+  return plain;
 }

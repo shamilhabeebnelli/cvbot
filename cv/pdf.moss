@@ -36,11 +36,228 @@ let codes = {
   "x": 120, "y": 121, "z": 122, "{": 123, "|": 124, "}": 125, "~": 126
 };
 
+let letters = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+let digits = "0123456789ABCDEF";
+
+let loaded: any = nil;
+
 export fn code_of(letter: string) -> number {
   if (has(codes, letter)) {
     return codes[letter];
   }
   return -1;
+}
+
+fn letter_of(code: number) -> string {
+  if (code >= 32 and code <= 126) {
+    return letters[code - 32];
+  }
+  return "?";
+}
+
+fn utf8_of(code: number) -> string {
+  if (code < 128) {
+    return letter_of(code);
+  }
+  let octets = [];
+  if (code < 2048) {
+    push(octets, 192 + floor(code / 64));
+    push(octets, 128 + code % 64);
+  } else {
+    push(octets, 224 + floor(code / 4096));
+    push(octets, 128 + floor(code / 64) % 64);
+    push(octets, 128 + code % 64);
+  }
+  let text = bytes_text(bytes_from_codes(octets));
+  if (is_err(text)) {
+    return "?";
+  }
+  return unwrap(text);
+}
+
+fn hex_of(value: number, count: number) -> string {
+  let out = "";
+  let left = value;
+  for (i in 0..count) {
+    out = digits[left % 16] + out;
+    left = floor(left / 16);
+  }
+  return out;
+}
+
+fn byte_hex(value: number) -> string {
+  return hex_of(value % 256, 2);
+}
+
+fn u16(codes_at: list<number>, at: number) -> number {
+  return codes_at[at] * 256 + codes_at[at + 1];
+}
+
+fn s16(codes_at: list<number>, at: number) -> number {
+  let value = u16(codes_at, at);
+  if (value >= 32768) {
+    return value - 65536;
+  }
+  return value;
+}
+
+fn u32(codes_at: list<number>, at: number) -> number {
+  return u16(codes_at, at) * 65536 + u16(codes_at, at + 2);
+}
+
+fn tag_of(codes_at: list<number>, at: number) -> string {
+  return letter_of(codes_at[at]) + letter_of(codes_at[at + 1]) + letter_of(codes_at[at + 2]) + letter_of(codes_at[at + 3]);
+}
+
+fn table_at(codes_at: list<number>, tag: string) -> any {
+  let count = u16(codes_at, 4);
+  for (i in 0..count) {
+    let at = 12 + i * 16;
+    if (tag_of(codes_at, at) == tag) {
+      return { offset: u32(codes_at, at + 8), length: u32(codes_at, at + 12) };
+    }
+  }
+  return nil;
+}
+
+fn empty_font() -> map<any> {
+  return { ready: false, by_letter: {}, cp: {}, gid_of: {}, widths: [], pairs: [], upem: 1000, ascent: 800, descent: -200, cap: 700, box: [-800, -400, 1600, 900], hex: "", bytes: 0 };
+}
+
+fn cmap_of(codes_at: list<number>) -> map<any> {
+  let by_letter = {};
+  let cp = {};
+  let gid_of = {};
+  let pairs = [];
+  let seen = {};
+  let cmap = table_at(codes_at, "cmap");
+  if (cmap == nil) {
+    return { by_letter: by_letter, cp: cp, gid_of: gid_of, pairs: pairs };
+  }
+  let base = cmap.offset;
+  let count = u16(codes_at, base + 2);
+  let chosen = -1;
+  for (i in 0..count) {
+    let at = base + 4 + i * 8;
+    let platform = u16(codes_at, at);
+    let offset = base + u32(codes_at, at + 4);
+    if (offset + 4 < len(codes_at) and u16(codes_at, offset) == 4 and (platform == 3 or platform == 0)) {
+      chosen = offset;
+    }
+  }
+  if (chosen < 0) {
+    return { by_letter: by_letter, cp: cp, gid_of: gid_of, pairs: pairs };
+  }
+  let seg_x2 = u16(codes_at, chosen + 6);
+  let ends = chosen + 14;
+  let starts = ends + seg_x2 + 2;
+  let deltas = starts + seg_x2;
+  let ranges = deltas + seg_x2;
+  let segments = floor(seg_x2 / 2);
+  for (i in 0..segments) {
+    let start = u16(codes_at, starts + i * 2);
+    let end = u16(codes_at, ends + i * 2);
+    let delta = s16(codes_at, deltas + i * 2);
+    let range = u16(codes_at, ranges + i * 2);
+    for (code in start..end + 1) {
+      if (code == 65535) {
+        continue;
+      }
+      let gid = 0;
+      if (range == 0) {
+        gid = code + delta;
+        if (gid < 0) {
+          gid = gid + 65536;
+        }
+      } else {
+        gid = u16(codes_at, ranges + i * 2 + range + (code - start) * 2);
+        if (gid != 0) {
+          gid = gid + delta;
+          if (gid < 0) {
+            gid = gid + 65536;
+          }
+        }
+      }
+      if (gid > 0) {
+        let letter = utf8_of(code);
+        if (letter != "?") {
+          by_letter[letter] = gid;
+          cp[letter] = code;
+          gid_of[str(code)] = gid;
+          if (!has(seen, str(gid))) {
+            seen[str(gid)] = true;
+            push(pairs, { gid: gid, code: code });
+          }
+        }
+      }
+    }
+  }
+  return { by_letter: by_letter, cp: cp, gid_of: gid_of, pairs: pairs };
+}
+
+export fn font() -> map<any> {
+  if (loaded != nil) {
+    return loaded;
+  }
+  loaded = empty_font();
+  let read = read_bytes("fonts/NotoSansMalayalam-Regular.ttf");
+  if (is_err(read)) {
+    return loaded;
+  }
+  let data = unwrap(read);
+  let codes_at = bytes_codes(data);
+  let head = table_at(codes_at, "head");
+  let hhea = table_at(codes_at, "hhea");
+  let maxp = table_at(codes_at, "maxp");
+  let hmtx = table_at(codes_at, "hmtx");
+  if (head == nil or hhea == nil or maxp == nil or hmtx == nil) {
+    return loaded;
+  }
+  let upem = u16(codes_at, head.offset + 18);
+  if (upem <= 0) {
+    upem = 1000;
+  }
+  let glyphs = u16(codes_at, maxp.offset + 4);
+  let metrics = u16(codes_at, hhea.offset + 34);
+  let advances = [];
+  for (i in 0..metrics) {
+    push(advances, u16(codes_at, hmtx.offset + i * 4));
+  }
+  while (len(advances) < glyphs and len(advances) > 0) {
+    push(advances, advances[len(advances) - 1]);
+  }
+  let widths = [];
+  for (advance in advances) {
+    push(widths, floor(advance * 1000 / upem + 0.5));
+  }
+  let tables = cmap_of(codes_at);
+  let box = [floor(s16(codes_at, head.offset + 36) * 1000 / upem), floor(s16(codes_at, head.offset + 38) * 1000 / upem), floor(s16(codes_at, head.offset + 40) * 1000 / upem), floor(s16(codes_at, head.offset + 42) * 1000 / upem)];
+  let cap = floor(u16(codes_at, hhea.offset + 4) * 1000 / upem * 0.82);
+  let os2 = table_at(codes_at, "OS/2");
+  if (os2 != nil and os2.length >= 90) {
+    cap = floor(s16(codes_at, os2.offset + 88) * 1000 / upem);
+  }
+  loaded = {
+    ready: true,
+    by_letter: tables.by_letter,
+    cp: tables.cp,
+    gid_of: tables.gid_of,
+    widths: widths,
+    pairs: tables.pairs,
+    upem: upem,
+    ascent: floor(u16(codes_at, hhea.offset + 4) * 1000 / upem),
+    descent: floor(s16(codes_at, hhea.offset + 6) * 1000 / upem),
+    cap: cap,
+    box: box,
+    hex: "",
+    bytes: len(codes_at)
+  };
+  return loaded;
+}
+
+export fn covers(letter: string) -> boolean {
+  let face = font();
+  return has(face.by_letter, letter);
 }
 
 export fn ascii_text(text: string) -> string {
@@ -61,25 +278,211 @@ export fn ascii_text(text: string) -> string {
   return out;
 }
 
-fn glyph_width(font: string, letter: string) -> number {
+export fn pdf_text(text: string) -> string {
+  let out = "";
+  for (i in 0..len(text)) {
+    let letter = text[i];
+    let code = code_of(letter);
+    if (code >= 32 and code < 127) {
+      out = out + letter;
+      continue;
+    }
+    if (has(accents, letter)) {
+      out = out + accents[letter];
+      continue;
+    }
+    if (covers(letter)) {
+      out = out + letter;
+      continue;
+    }
+    out = out + "?";
+  }
+  return out;
+}
+
+export fn glyph_of(letter: string) -> number {
+  let face = font();
+  if (has(face.by_letter, letter)) {
+    return face.by_letter[letter];
+  }
+  return 0;
+}
+
+export fn code_point(letter: string) -> number {
+  let plain_code = code_of(letter);
+  if (plain_code >= 0) {
+    return plain_code;
+  }
+  let face = font();
+  if (has(face.cp, letter)) {
+    return face.cp[letter];
+  }
+  return -1;
+}
+
+fn is_consonant(code: number) -> boolean {
+  if (code >= 3349 and code <= 3385) {
+    return true;
+  }
+  if (code == 3423) {
+    return true;
+  }
+  if (code >= 3450 and code <= 3455) {
+    return true;
+  }
+  return false;
+}
+
+fn is_base(code: number) -> boolean {
+  if (code >= 3333 and code <= 3348) {
+    return true;
+  }
+  return is_consonant(code);
+}
+
+fn pre_base(code: number) -> number {
+  if (code == 3398 or code == 3399 or code == 3400) {
+    return code;
+  }
+  if (code == 3402) {
+    return 3398;
+  }
+  if (code == 3403) {
+    return 3399;
+  }
+  if (code == 3404) {
+    return 3398;
+  }
+  return 0;
+}
+
+fn post_part(code: number) -> number {
+  if (code == 3402 or code == 3403) {
+    return 3390;
+  }
+  if (code == 3404) {
+    return 3415;
+  }
+  return 0;
+}
+
+fn gid_for_code(code: number) -> number {
+  let face = font();
+  if (has(face.gid_of, str(code))) {
+    return face.gid_of[str(code)];
+  }
+  return 0;
+}
+
+fn advance_for_code(code: number) -> number {
+  let face = font();
+  let gid = gid_for_code(code);
+  if (gid >= 0 and gid < len(face.widths)) {
+    return face.widths[gid];
+  }
+  return 500;
+}
+
+export fn shaped_advance(letter: string) -> number {
+  let code = code_point(letter);
+  let pre = pre_base(code);
+  if (pre > 0) {
+    return advance_for_code(pre) + advance_for_code(post_part(code));
+  }
+  if (code >= 0) {
+    return advance_for_code(code);
+  }
+  return 500;
+}
+
+export fn shaped_glyphs(text: string) -> list<number> {
+  let out = [];
+  let i = 0;
+  while (i < len(text)) {
+    let code = code_point(text[i]);
+    if (is_base(code)) {
+      let cluster = [code];
+      let j = i + 1;
+      while (j + 1 < len(text) and code_point(text[j]) == 3405 and is_consonant(code_point(text[j + 1]))) {
+        push(cluster, 3405);
+        push(cluster, code_point(text[j + 1]));
+        j = j + 2;
+      }
+      let pre = 0;
+      let post = 0;
+      if (j < len(text)) {
+        pre = pre_base(code_point(text[j]));
+        if (pre > 0) {
+          post = post_part(code_point(text[j]));
+          j = j + 1;
+        }
+      }
+      if (pre > 0) {
+        push(out, gid_for_code(pre));
+      }
+      for (item in cluster) {
+        push(out, gid_for_code(item));
+      }
+      if (post > 0) {
+        push(out, gid_for_code(post));
+      }
+      i = j;
+      continue;
+    }
+    push(out, gid_for_code(code));
+    i = i + 1;
+  }
+  return out;
+}
+
+export fn wide(letter: string) -> boolean {
+  return code_of(letter) < 0;
+}
+
+export fn has_wide(text: string) -> boolean {
+  for (i in 0..len(text)) {
+    if (code_of(text[i]) < 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export fn utf16_hex(text: string) -> string {
+  let parts = ["FEFF"];
+  for (i in 0..len(text)) {
+    let code = code_point(text[i]);
+    if (code >= 0) {
+      push(parts, hex_of(code, 4));
+    }
+  }
+  return join(parts, "");
+}
+
+fn base_width(font_name: string, letter: string) -> number {
   let code = code_of(letter);
   if (code < 32 or code > 126) {
     return 500;
   }
   let index = code - 32;
-  if (font == "F2") {
+  if (font_name == "F2") {
     return bold[index];
   }
-  if (font == "F3") {
+  if (font_name == "F3") {
     return italic[index];
   }
   return plain[index];
 }
 
-export fn text_width(text: string, font: string, size: number) -> number {
+export fn text_width(text: string, font_name: string, size: number) -> number {
   let total = 0;
   for (i in 0..len(text)) {
-    total = total + glyph_width(font, text[i]);
+    let letter = text[i];
+    if (code_of(letter) < 0) {
+      total = total + shaped_advance(letter);
+    } else {
+      total = total + base_width(font_name, letter);
+    }
   }
   return total * size / 1000;
 }
@@ -88,6 +491,40 @@ export fn escape(text: string) -> string {
   let out = replace(text, "\\", "\\\\");
   out = replace(out, "(", "\\(");
   out = replace(out, ")", "\\)");
+  return out;
+}
+
+export fn glyph_hex(text: string) -> string {
+  let parts = [];
+  for (gid in shaped_glyphs(text)) {
+    push(parts, hex_of(gid, 4));
+  }
+  return join(parts, "");
+}
+
+export fn runs_of(text: string) -> list<map<any>> {
+  let out = [];
+  let current = "";
+  let ascii = true;
+  for (i in 0..len(text)) {
+    let letter = text[i];
+    let plain_letter = code_of(letter) >= 0;
+    if (len(current) == 0) {
+      ascii = plain_letter;
+      current = letter;
+      continue;
+    }
+    if (plain_letter == ascii or letter == " ") {
+      current = current + letter;
+      continue;
+    }
+    push(out, { ascii: ascii, text: current });
+    current = letter;
+    ascii = plain_letter;
+  }
+  if (len(current) > 0) {
+    push(out, { ascii: ascii, text: current });
+  }
   return out;
 }
 
@@ -116,7 +553,7 @@ fn style_of(kind: string) -> map<any> {
   return { font: "F1", size: 10, lead: 12.5, before: 3, indent: 0 };
 }
 
-export fn wrap(text: string, font: string, size: number, width: number) -> list<string> {
+export fn wrap(text: string, font_name: string, size: number, width: number) -> list<string> {
   let words = split(trim(text), " ");
   let lines = [];
   let line = "";
@@ -128,16 +565,16 @@ export fn wrap(text: string, font: string, size: number, width: number) -> list<
     if (len(line) > 0) {
       attempt = line + " " + word;
     }
-    if (text_width(attempt, font, size) <= width) {
+    if (text_width(attempt, font_name, size) <= width) {
       line = attempt;
     } else {
       if (len(line) > 0) {
         push(lines, line);
       }
       line = word;
-      while (text_width(line, font, size) > width and len(line) > 1) {
+      while (text_width(line, font_name, size) > width and len(line) > 1) {
         let cut = len(line);
-        while (cut > 1 and text_width(slice(line, 0, cut), font, size) > width) {
+        while (cut > 1 and text_width(slice(line, 0, cut), font_name, size) > width) {
           cut = cut - 1;
         }
         push(lines, slice(line, 0, cut));
@@ -164,7 +601,7 @@ fn layout(blocks, scale: number, width: number) -> list<map<any>> {
       continue;
     }
     let inner = width - style.indent * scale;
-    let pieces = wrap(ascii_text(block.text), style.font, size, inner);
+    let pieces = wrap(pdf_text(block.text), style.font, size, inner);
     let first = true;
     for (piece in pieces) {
       let before = 0;
@@ -203,29 +640,161 @@ fn page_stream(page) -> string {
       continue;
     }
     let x = 48 + line.indent;
-    out = out + "BT /" + line.font + " " + str(line.size) + " Tf 1 0 0 1 " + str(x) + " " + str(line.y) + " Tm (" + escape(line.text) + ") Tj ET\n";
+    out = out + "BT /" + line.font + " " + str(line.size) + " Tf 1 0 0 1 " + str(x) + " " + str(line.y) + " Tm";
+    let span = has_wide(line.text);
+    if (span) {
+      out = out + " /Span <</ActualText <" + utf16_hex(line.text) + ">>> BDC";
+    }
+    for (run in runs_of(line.text)) {
+      if (run.ascii) {
+        out = out + " /" + line.font + " " + str(line.size) + " Tf (" + escape(run.text) + ") Tj";
+      } else {
+        out = out + " /F4 " + str(line.size) + " Tf <" + glyph_hex(run.text) + "> Tj";
+      }
+    }
+    if (span) {
+      out = out + " EMC";
+    }
+    out = out + " ET\n";
   }
   return out;
 }
 
+fn w_array() -> string {
+  let face = font();
+  let parts = [];
+  for (width in face.widths) {
+    push(parts, str(width));
+  }
+  return "[0 [" + join(parts, " ") + "]]";
+}
+
+fn width_array() -> string {
+  return w_array();
+}
+
+fn font_file() -> string {
+  let face = font();
+  if (len(face.hex) > 0) {
+    return face.hex;
+  }
+  let read = read_bytes("fonts/NotoSansMalayalam-Regular.ttf");
+  if (is_err(read)) {
+    return "";
+  }
+  let codes_at = bytes_codes(unwrap(read));
+  let parts = [];
+  let chunk = "";
+  for (code in codes_at) {
+    chunk = chunk + byte_hex(code);
+    if (len(chunk) >= 1024) {
+      push(parts, chunk);
+      chunk = "";
+    }
+  }
+  if (len(chunk) > 0) {
+    push(parts, chunk);
+  }
+  let hex = join(parts, "\n");
+  face.hex = hex;
+  return hex;
+}
+
+fn tounicode_body() -> string {
+  let face = font();
+  let lines = [];
+  push(lines, "/CIDInit /ProcSet findresource begin");
+  push(lines, "12 dict begin");
+  push(lines, "begincmap");
+  push(lines, "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def");
+  push(lines, "/CMapName /Adobe-Identity-UCS def");
+  push(lines, "/CMapType 2 def");
+  push(lines, "1 begincodespacerange");
+  push(lines, "<0000> <FFFF>");
+  push(lines, "endcodespacerange");
+  let entries = [];
+  for (pair in face.pairs) {
+    push(entries, "<" + hex_of(pair.gid, 4) + "> <" + hex_of(pair.code, 4) + ">");
+  }
+  let start = 0;
+  while (start < len(entries)) {
+    let stop = start + 100;
+    if (stop > len(entries)) {
+      stop = len(entries);
+    }
+    push(lines, str(stop - start) + " beginbfchar");
+    for (i in start..stop) {
+      push(lines, entries[i]);
+    }
+    push(lines, "endbfchar");
+    start = stop;
+  }
+  push(lines, "endcmap");
+  push(lines, "CMapName currentdict /CMap defineresource pop");
+  push(lines, "end");
+  push(lines, "end");
+  return join(lines, "\n") + "\n";
+}
+
+fn font_stream() -> string {
+  let content = font_file() + ">\n";
+  return "<</Length " + str(len(content)) + " /Filter /ASCIIHexDecode /Length1 " + str(font().bytes) + ">>\nstream\n" + content + "endstream";
+}
+
+fn tounicode_stream() -> string {
+  let content = tounicode_body();
+  return "<</Length " + str(len(content)) + ">>\nstream\n" + content + "endstream";
+}
+
+fn descendant_dict() -> string {
+  let face = font();
+  let box = [];
+  for (value in face.box) {
+    push(box, str(value));
+  }
+  return "<</Type /Font /Subtype /CIDFontType2 /BaseFont /NotoSansMalayalam /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /FontDescriptor 8 0 R /DW 1000 /W " + width_array() + " /CIDToGIDMap /Identity>>";
+}
+
+fn descriptor_dict() -> string {
+  let face = font();
+  let box = [];
+  for (value in face.box) {
+    push(box, str(value));
+  }
+  return "<</Type /FontDescriptor /FontName /NotoSansMalayalam /Flags 4 /FontBBox [" + join(box, " ") + "] /ItalicAngle 0 /Ascent " + str(face.ascent) + " /Descent " + str(face.descent) + " /CapHeight " + str(face.cap) + " /StemV 80 /FontFile2 9 0 R>>";
+}
+
 fn assemble(pages) -> string {
   let count = len(pages);
-  let total = 5 + count * 2;
   let objects = [];
   push(objects, "<</Type /Catalog /Pages 2 0 R>>");
+  let first_page = 7;
+  if (font().ready) {
+    first_page = 11;
+  }
   let kids = [];
   for (i in 0..count) {
-    push(kids, str(6 + i * 2) + " 0 R");
+    push(kids, str(first_page + i * 2) + " 0 R");
   }
   push(objects, "<</Type /Pages /Kids [" + join(kids, " ") + "] /Count " + str(count) + ">>");
   push(objects, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding>>");
   push(objects, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding>>");
   push(objects, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding>>");
+  if (font().ready) {
+    push(objects, "<</Type /Font /Subtype /Type0 /BaseFont /NotoSansMalayalam /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 10 0 R>>");
+    push(objects, descendant_dict());
+    push(objects, descriptor_dict());
+    push(objects, font_stream());
+    push(objects, tounicode_stream());
+  } else {
+    push(objects, "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding>>");
+  }
   for (i in 0..count) {
     let content = page_stream(pages[i]);
-    push(objects, "<</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources <</Font <</F1 3 0 R /F2 4 0 R /F3 5 0 R>>>> /Contents " + str(7 + i * 2) + " 0 R>>");
+    push(objects, "<</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources <</Font <</F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R>>>> /Contents " + str(first_page + 1 + i * 2) + " 0 R>>");
     push(objects, "<</Length " + str(len(content)) + ">>\nstream\n" + content + "endstream");
   }
+  let total = len(objects);
   let body = "%PDF-1.4\n";
   let offsets = [];
   let index = 0;
@@ -237,11 +806,11 @@ fn assemble(pages) -> string {
   let xref = len(body);
   body = body + "xref\n0 " + str(total + 1) + "\n0000000000 65535 f \n";
   for (offset in offsets) {
-    let digits = str(offset);
-    while (len(digits) < 10) {
-      digits = "0" + digits;
+    let text = str(offset);
+    while (len(text) < 10) {
+      text = "0" + text;
     }
-    body = body + digits + " 00000 n \n";
+    body = body + text + " 00000 n \n";
   }
   body = body + "trailer\n<</Size " + str(total) + " /Root 1 0 R>>\nstartxref\n" + str(xref) + "\n%%EOF";
   return body;

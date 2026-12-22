@@ -319,7 +319,20 @@ fn char_from_code(code: number) -> string {
   if (code >= 32 and code <= 126) {
     return source[code - 32];
   }
-  return "";
+  let octets = [];
+  if (code < 2048) {
+    push(octets, 192 + floor(code / 64));
+    push(octets, 128 + code % 64);
+  } else {
+    push(octets, 224 + floor(code / 4096));
+    push(octets, 128 + floor(code / 64) % 64);
+    push(octets, 128 + code % 64);
+  }
+  let text = bytes_text(bytes_from_codes(octets));
+  if (is_err(text)) {
+    return "";
+  }
+  return unwrap(text);
 }
 
 fn byte_hex(value: number) -> string {
@@ -342,6 +355,20 @@ fn hex_pad(value: number) -> string {
     left = floor(left / 16);
   }
   return out;
+}
+
+fn utf16_text(hex: string) -> string {
+  let clean = upper(trim(hex));
+  let parts = [];
+  let i = 0;
+  while (i + 4 <= len(clean)) {
+    let code = hex_number(slice(clean, i, i + 4));
+    if (code > 0 and code != 65279) {
+      push(parts, char_from_code(code));
+    }
+    i = i + 4;
+  }
+  return join(parts, "");
 }
 
 fn index_from(text: string, mark: string, start: number) -> number {
@@ -528,6 +555,9 @@ fn content_text_with_fonts(content: string, tables) -> string {
   let parts = [];
   let current = {};
   let pending = "";
+  let actual = "";
+  let span_at = 0;
+  let span_text = "";
   let i = 0;
   let recent = [];
   let last_x = 0;
@@ -569,7 +599,11 @@ fn content_text_with_fonts(content: string, tables) -> string {
     }
     if (letter == "(") {
       let piece = read_string(content, i);
-      push(parts, decode_bytes(piece.text, current));
+      if (pending == "ActualText") {
+        actual = piece.text;
+      } else {
+        push(parts, decode_bytes(piece.text, current));
+      }
       i = piece.next;
       continue;
     }
@@ -583,12 +617,20 @@ fn content_text_with_fonts(content: string, tables) -> string {
       i = end;
       continue;
     }
-    if (letter == "<" and i + 1 < len(content) and content[i + 1] != "<") {
+    if (letter == "<" and i + 1 < len(content) and content[i + 1] == "<") {
+      i = i + 2;
+      continue;
+    }
+    if (letter == "<" and i + 1 < len(content)) {
       let close = i + 1;
       while (close < len(content) and content[close] != ">") {
         close = close + 1;
       }
-      push(parts, hex_text(slice(content, i + 1, close), current));
+      if (pending == "ActualText") {
+        actual = utf16_text(slice(content, i + 1, close));
+      } else {
+        push(parts, hex_text(slice(content, i + 1, close), current));
+      }
       i = close + 1;
       continue;
     }
@@ -604,6 +646,16 @@ fn content_text_with_fonts(content: string, tables) -> string {
         } else {
           current = {};
         }
+      }
+      if (word == "BDC" and len(actual) > 0) {
+        span_at = len(parts);
+        span_text = actual;
+        actual = "";
+      }
+      if (word == "EMC" and len(span_text) > 0) {
+        parts = slice(parts, 0, span_at);
+        push(parts, span_text);
+        span_text = "";
       }
       if (word == "Td" or word == "TD") {
         if (len(recent) >= 2) {
@@ -1007,16 +1059,25 @@ fn trailer_root(data, codes) -> number {
 
 export fn looks_like_text(text: string) -> boolean {
   let plain = 0;
+  let letter_count = 0;
   let total = len(text);
-  if (total < 40) {
-    return false;
-  }
   for (i in 0..total) {
     let letter = text[i];
     let code = code_of(letter);
+    if (code < 0) {
+      plain = plain + 1;
+      letter_count = letter_count + 1;
+      continue;
+    }
+    if ((code >= 65 and code <= 90) or (code >= 97 and code <= 122)) {
+      letter_count = letter_count + 1;
+    }
     if ((code >= 65 and code <= 90) or (code >= 97 and code <= 122) or code == 32 or code == 10 or code == 46 or code == 44 or code == 45) {
       plain = plain + 1;
     }
+  }
+  if (letter_count < 4) {
+    return false;
   }
   return plain * 10 >= total * 8;
 }

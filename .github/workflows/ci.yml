@@ -17,7 +17,7 @@ jobs:
         run: |
           git clone https://github.com/shamilhabeebnelli/moss.git .moss
           cd .moss
-          git checkout cb71fbd
+          git checkout 9ceb56f
       - name: tests
         run: node .moss/bin/moss.js test test
       - name: lint
