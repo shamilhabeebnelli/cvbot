@@ -1,0 +1,41 @@
+module sample;
+
+export fn cv() -> map<any> {
+  return {
+    name: "Anjali Menon",
+    role: "Customer Support Team Lead",
+    email: "anjali.menon@example.com",
+    phone: "+91 98470 12345",
+    city: "Kochi, Kerala",
+    link: "denelli.in/anjali",
+    summary: "Customer support team lead with six years in retail electronics and online sales support, leading a team of twelve across email, chat and phone. Cut first response time from nine hours to forty minutes and lifted repeat purchases by eighteen percent in two years.",
+    experience: [
+      {
+        title: "Customer Support Team Lead",
+        company: "Northline Retail",
+        dates: "Jun 2021 - Present",
+        bullets: [
+          "Lead a team of twelve handling 900 tickets a week across email, chat and phone, with a 96 percent satisfaction score.",
+          "Rebuilt the refund process with the finance team, cutting payout time from eleven days to three.",
+          "Write and maintain the team's help articles, which handle a third of incoming questions without an agent."
+        ]
+      },
+      {
+        title: "Senior Support Executive",
+        company: "Bluewave Appliances",
+        dates: "Aug 2018 - May 2021",
+        bullets: [
+          "Handled escalations for five districts and trained nine new joiners in the first year.",
+          "Ran a weekly quality review that cut repeat contacts by a quarter."
+        ]
+      }
+    ],
+    education: [
+      { course: "BCom, Commerce", school: "Calicut University", dates: "2015 - 2018" }
+    ],
+    skills: ["Team leadership", "Zendesk", "Freshdesk", "CRM", "Excel", "Quality auditing", "Escalation handling", "Malayalam, English, Hindi"],
+    projects: [
+      { name: "Support Playbook", detail: "A 40 page guide for new agents, used across three teams", link: "" }
+    ]
+  };
+}

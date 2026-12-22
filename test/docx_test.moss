@@ -1,0 +1,43 @@
+import "../cv/model.moss" as model;
+import "../cv/docx.moss" as docx;
+import "../cv/pdf.moss" as pdf;
+import "../tools/sample.moss" as sample;
+
+test("the word file is a zip that starts with the local header", fn () {
+  let built = docx.build(model.blocks(sample.cv()));
+  assert_true(is_ok(built));
+  let codes = bytes_codes(unwrap(built).data);
+  assert_equal(codes[0], 80);
+  assert_equal(codes[1], 75);
+  assert_equal(codes[2], 3);
+  assert_equal(codes[3], 4);
+});
+
+test("the document part carries the cv text", fn () {
+  let blocks = model.blocks(sample.cv());
+  let xml = docx.document_xml(blocks);
+  assert_true(contains(xml, "Anjali Menon"));
+  assert_true(contains(xml, "SUMMARY"));
+  assert_true(contains(xml, "EXPERIENCE"));
+  assert_true(contains(xml, "Northline Retail"));
+});
+
+test("no table and no image makes it into the document", fn () {
+  let xml = docx.document_xml(model.blocks(sample.cv()));
+  assert_true(!contains(xml, "<w:tbl>"));
+  assert_true(!contains(xml, "<w:drawing"));
+  assert_true(!contains(xml, "<w:pict"));
+});
+
+test("markup in the text is escaped", fn () {
+  let xml = docx.document_xml([{ kind: "para", text: "sales & support <b>" }]);
+  assert_true(contains(xml, "sales &amp; support &lt;b&gt;"));
+});
+
+test("the pdf and the word file carry the same lines", fn () {
+  let blocks = model.blocks(sample.cv());
+  let xml = docx.document_xml(blocks);
+  let paper = pdf.build(blocks).text;
+  assert_true(contains(xml, "Cut first response time from nine hours to forty minutes"));
+  assert_true(contains(paper, "Cut first response time from nine hours to forty minutes"));
+});

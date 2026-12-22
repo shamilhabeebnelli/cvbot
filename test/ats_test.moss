@@ -1,0 +1,30 @@
+import "../cv/ats.moss" as ats;
+import "../cv/model.moss" as model;
+import "../cv/pdf.moss" as pdf;
+import "../tools/sample.moss" as sample;
+
+test("a good cv passes every check", fn () {
+  let blocks = model.blocks(sample.cv());
+  let built = pdf.build(blocks);
+  assert_equal(len(ats.check(built.text, built.pages, blocks)), 0);
+});
+
+test("an image in the document is refused", fn () {
+  let text = "%PDF-1.4 /XObject /Image BT /F1 10 Tf (x) Tj ET";
+  let issues = ats.check(text, 1, []);
+  assert_true(len(issues) > 0);
+});
+
+test("a missing heading is reported", fn () {
+  let blocks = [{ kind: "heading", text: "EXPERIENCE" }];
+  let issues = ats.check("%PDF-1.4 BT /F1 10 Tf (x) Tj ET " + long_text(), 1, blocks);
+  assert_true(len(issues) > 0);
+});
+
+fn long_text() -> string {
+  let out = "";
+  for (i in 0..60) {
+    out = out + "filler text for the length check ";
+  }
+  return out;
+}

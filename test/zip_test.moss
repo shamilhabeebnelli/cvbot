@@ -1,0 +1,28 @@
+import "../cv/zip.moss" as zip;
+
+test("an archive carries the zip signature and the entry name", fn () {
+  let built = zip.build([{ name: "hello.txt", data: bytes_from_text("hello") }]);
+  assert_true(is_ok(built));
+  let codes = bytes_codes(unwrap(built).data);
+  assert_equal(codes[0], 80);
+  assert_equal(codes[1], 75);
+  assert_equal(codes[2], 3);
+  assert_equal(codes[3], 4);
+});
+
+test("two entries are counted in the end record", fn () {
+  let built = zip.build([
+    { name: "a.txt", data: bytes_from_text("aaa") },
+    { name: "b.txt", data: bytes_from_text("bbb") }
+  ]);
+  assert_equal(unwrap(built).entries, 2);
+  let codes = bytes_codes(unwrap(built).data);
+  assert_equal(codes[len(codes) - 12], 2);
+});
+
+test("a stored entry keeps the exact bytes", fn () {
+  let built = zip.build([{ name: "x.bin", data: bytes_from_codes([0, 1, 2, 250, 255]) }]);
+  let codes = bytes_codes(unwrap(built).data);
+  assert_equal(codes[30 + 5], 0);
+  assert_equal(codes[30 + 9], 255);
+});

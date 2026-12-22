@@ -1,0 +1,43 @@
+use "../cv/parse.moss";
+
+let sample_text = "Rahul Krishnan\nSenior Sales Executive\nrahul.k@example.com | +91 99461 22334 | Kozhikode\nlinkedin.com/in/rahulk\n\nSUMMARY\nRetail sales executive with five years in consumer electronics.\n\nEXPERIENCE\nSenior Sales Executive | Metro Electronics | Mar 2021 - Present\n- Grew district revenue from 1.2 crore to 1.9 crore\n- Managed a team of six promoters\n\nSales Executive | Sunrise Mobiles | Jun 2018 - Feb 2021\n- Handled 40 walk-in customers a day\n\nEDUCATION\nBCom | Calicut University | 2015 - 2018\n\nSKILLS\nRetail sales, Team handling, Excel, CRM\n";
+
+test("the header gives a name, role, email, phone, link and city", fn () {
+  let parsed = parse_text(sample_text);
+  assert_equal(parsed.cv.name, "Rahul Krishnan");
+  assert_equal(parsed.cv.role, "Senior Sales Executive");
+  assert_equal(parsed.cv.email, "rahul.k@example.com");
+  assert_equal(parsed.cv.phone, "+91 99461 22334");
+  assert_equal(parsed.cv.link, "linkedin.com/in/rahulk");
+  assert_equal(parsed.cv.city, "Kozhikode");
+});
+
+test("two jobs come out with their bullets", fn () {
+  let parsed = parse_text(sample_text);
+  assert_equal(len(parsed.cv.experience), 2);
+  assert_equal(parsed.cv.experience[0].title, "Senior Sales Executive");
+  assert_equal(parsed.cv.experience[0].company, "Metro Electronics");
+  assert_equal(parsed.cv.experience[0].dates, "Mar 2021 - Present");
+  assert_equal(len(parsed.cv.experience[0].bullets), 2);
+});
+
+test("education and skills are read", fn () {
+  let parsed = parse_text(sample_text);
+  assert_equal(len(parsed.cv.education), 1);
+  assert_equal(parsed.cv.education[0].course, "BCom");
+  assert_equal(parsed.cv.education[0].school, "Calicut University");
+  assert_equal(len(parsed.cv.skills), 4);
+});
+
+test("a text with no headings still gives a name", fn () {
+  let parsed = parse_text("Meera Nair\nmeera@example.com");
+  assert_equal(parsed.cv.name, "Meera Nair");
+  assert_equal(parsed.cv.email, "meera@example.com");
+  assert_true(len(parsed.notes) > 0);
+});
+
+test("heading detection accepts a trailing colon and upper case", fn () {
+  assert_equal(heading_of("EXPERIENCE:"), "experience");
+  assert_equal(heading_of("Work Experience"), "work experience");
+  assert_equal(heading_of("random line"), "");
+});

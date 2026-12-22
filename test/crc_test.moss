@@ -1,0 +1,22 @@
+use "../cv/crc.moss";
+
+test("crc32 matches the standard check value", fn () {
+  assert_equal(of_text("123456789"), 3421780262);
+});
+
+test("crc32 of nothing is zero", fn () {
+  assert_equal(of_text(""), 0);
+});
+
+test("crc32 of a sentence", fn () {
+  assert_equal(of_text("hello world"), 222957957);
+});
+
+test("xor32 is its own inverse", fn () {
+  assert_equal(xor32(xor32(123456789, 987654321), 987654321), 123456789);
+});
+
+test("ascii check rejects a curly quote", fn () {
+  assert_true(is_ascii("plain text"));
+  assert_true(!is_ascii("it’s"));
+});

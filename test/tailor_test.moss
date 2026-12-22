@@ -1,0 +1,32 @@
+use "../cv/tailor.moss";
+import "../tools/sample.moss" as sample;
+
+let description = "Customer Support Team Lead. You will own Zendesk workflows, run quality audits and manage a team of agents. Freshdesk and CRM reporting a plus. Malayalam and English required.";
+
+test("skills the job names come first and the order of the rest is kept", fn () {
+  let ordered = order_skills(sample.cv().skills, description);
+  assert_equal(ordered[0], "Team leadership");
+  assert_true(len(ordered) == len(sample.cv().skills));
+});
+
+test("matched skills are reported", fn () {
+  let found = matched(sample.cv(), description);
+  assert_true(len(found) >= 3);
+});
+
+test("missing words are reported and never invented into the cv", fn () {
+  let cv = sample.cv();
+  let gaps = missing(cv, description, 10);
+  assert_true(len(gaps) > 0);
+  assert_true(len(cv.skills) == 8);
+});
+
+test("the job title is the first usable line", fn () {
+  assert_equal(job_title(description), "Customer Support Team Lead");
+});
+
+test("numbers and stop words are dropped", fn () {
+  let table = counts("the team 2026 the role");
+  assert_true(!has(table, "the"));
+  assert_true(!has(table, "2026"));
+});

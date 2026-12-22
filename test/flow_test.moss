@@ -1,0 +1,63 @@
+import "../bot/flow.moss" as flow;
+
+fn answer(state, lines) {
+  for (line in lines) {
+    state = flow.on_text(state, line);
+  }
+  return state;
+}
+
+test("the whole question path ends with a pdf", fn () {
+  let state = flow.new_state();
+  state = flow.greet(state);
+  state = flow.on_button(state, "new");
+  state = answer(state, [
+    "Anjali Menon",
+    "Support Team Lead",
+    "anjali@example.com",
+    "+91 98470 12345",
+    "Kochi",
+    "/skip",
+    "Six years in support, leading a team of twelve.",
+    "Team Lead | Northline Retail | Jun 2021 - Present",
+    "- Cut response time from nine hours to forty minutes",
+    "/done",
+    "/done",
+    "BCom | Calicut University | 2015 - 2018",
+    "/done",
+    "Zendesk, CRM, Excel",
+    "/skip",
+    "/done",
+    "/finish"
+  ]);
+  assert_equal(len(state.files), 2);
+  assert_equal(state.files[0].name, "Anjali_Menon_CV.pdf");
+  assert_true(len(state.files[0].body) > 800);
+  assert_equal(state.files[1].name, "Anjali_Menon_CV.docx");
+});
+
+test("skipping everything but the name still builds nothing until there is history", fn () {
+  let state = flow.new_state();
+  state = flow.greet(state);
+  state = flow.on_button(state, "new");
+  state = answer(state, ["Anjali Menon", "/skip", "/skip", "/skip", "/skip", "/skip", "/skip", "/skip", "/skip", "/skip", "/finish"]);
+  assert_equal(len(state.files), 0);
+});
+
+test("a pasted cv is read and the job description reorders the skills", fn () {
+  let state = flow.new_state();
+  state = flow.greet(state);
+  state = flow.on_button(state, "paste");
+  state = flow.on_text(state, "Rahul Krishnan\nSales Executive\nrahul@example.com\n\nEXPERIENCE\nSales Executive | Metro Electronics | Mar 2021 - Present\n- Grew district revenue\n\nSKILLS\nExcel, CRM, Zendesk\n");
+  assert_equal(state.cv.name, "Rahul Krishnan");
+  state = flow.on_text(state, "We need Zendesk experience and CRM reporting.");
+  assert_equal(len(state.files), 2);
+  assert_equal(state.cv.skills[0], "Zendesk");
+});
+
+test("html is stripped down to words", fn () {
+  let text = flow.plain_from_html("<p>Hello <b>there</b></p>");
+  assert_true(contains(text, "Hello"));
+  assert_true(contains(text, "there"));
+  assert_true(!contains(text, "<"));
+});

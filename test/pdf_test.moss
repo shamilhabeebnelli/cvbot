@@ -1,0 +1,59 @@
+use "../cv/pdf.moss";
+import "../cv/model.moss" as model;
+import "../tools/sample.moss" as sample;
+
+test("a sample cv builds one page", fn () {
+  let built = build(model.blocks(sample.cv()));
+  assert_equal(built.pages, 1);
+  assert_true(len(built.text) > 1000);
+});
+
+test("the document starts with a pdf header and ends with eof", fn () {
+  let built = build(model.blocks(sample.cv()));
+  assert_true(starts(built.text, "%PDF-1.4"));
+  assert_true(ends(built.text, "%%EOF"));
+});
+
+test("the cross reference table points at the objects", fn () {
+  let built = build(model.blocks(sample.cv()));
+  assert_true(contains(built.text, "xref"));
+  assert_true(contains(built.text, "startxref"));
+  assert_true(contains(built.text, "/Type /Catalog"));
+});
+
+test("parentheses are escaped in the text stream", fn () {
+  assert_equal(escape("a (b) c"), "a \\(b\\) c");
+  assert_equal(escape("back\\slash"), "back\\\\slash");
+});
+
+test("wrapping keeps every word and stays inside the width", fn () {
+  let lines = wrap("one two three four five six seven eight nine ten", "F1", 10, 60);
+  let joined = join(lines, " ");
+  assert_equal(joined, "one two three four five six seven eight nine ten");
+  assert_true(len(lines) > 1);
+});
+
+test("accents fold to ascii and unknown letters become a question mark", fn () {
+  assert_equal(ascii_text("José"), "Jose");
+  assert_equal(ascii_text("अ"), "?");
+});
+
+test("a long cv is allowed to run to a second page", fn () {
+  let cv = sample.cv();
+  let jobs = [];
+  for (i in 0..16) {
+    push(jobs, { title: "Support Executive " + str(i), company: "Company " + str(i), dates: "2015 - 2018", bullets: ["Handled escalations for five districts and trained new joiners", "Ran a weekly quality review that cut repeat contacts"] });
+  }
+  cv.experience = jobs;
+  let built = build(model.blocks(cv));
+  assert_true(built.pages >= 2);
+  assert_true(built.pages <= 4);
+});
+
+fn starts(text: string, prefix: string) -> boolean {
+  return slice(text, 0, len(prefix)) == prefix;
+}
+
+fn ends(text: string, suffix: string) -> boolean {
+  return slice(text, len(text) - len(suffix), len(text)) == suffix;
+}
