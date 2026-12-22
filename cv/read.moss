@@ -1,0 +1,330 @@
+module read;
+
+fn byte_at(codes, index: number) -> number {
+  if (index < 0 or index >= len(codes)) {
+    return -1;
+  }
+  return codes[index];
+}
+
+fn uint_at(codes, index: number, count: number) -> number {
+  let value = 0;
+  let scale = 1;
+  for (i in 0..count) {
+    value = value + byte_at(codes, index + i) * scale;
+    scale = scale * 256;
+  }
+  return value;
+}
+
+fn slice_bytes(data, start: number, count: number) -> any {
+  return bytes_slice(data, start, start + count);
+}
+
+fn starts_with(text: string, prefix: string) -> boolean {
+  if (len(prefix) > len(text)) {
+    return false;
+  }
+  return slice(text, 0, len(prefix)) == prefix;
+}
+
+fn ends_with(text: string, suffix: string) -> boolean {
+  if (len(suffix) > len(text)) {
+    return false;
+  }
+  return slice(text, len(text) - len(suffix), len(text)) == suffix;
+}
+
+export fn kind_of(name: string, data) -> string {
+  let codes = bytes_codes(data);
+  if (len(codes) >= 4 and codes[0] == 80 and codes[1] == 75) {
+    return "docx";
+  }
+  if (len(codes) >= 4 and codes[0] == 37 and codes[1] == 80 and codes[2] == 68 and codes[3] == 70) {
+    return "pdf";
+  }
+  let key = lower(name);
+  if (ends_with(key, ".docx")) {
+    return "docx";
+  }
+  if (ends_with(key, ".pdf")) {
+    return "pdf";
+  }
+  return "text";
+}
+
+fn find_from(codes, pattern, start: number) -> number {
+  let limit = len(codes) - len(pattern);
+  let i = start;
+  while (i <= limit) {
+    let hit = true;
+    for (k in 0..len(pattern)) {
+      if (codes[i + k] != pattern[k]) {
+        hit = false;
+        break;
+      }
+    }
+    if (hit) {
+      return i;
+    }
+    i = i + 1;
+  }
+  return -1;
+}
+
+fn find_back(codes, pattern, start: number) -> number {
+  let i = start;
+  while (i >= 0) {
+    let hit = true;
+    for (k in 0..len(pattern)) {
+      if (byte_at(codes, i + k) != pattern[k]) {
+        hit = false;
+        break;
+      }
+    }
+    if (hit) {
+      return i;
+    }
+    i = i - 1;
+  }
+  return -1;
+}
+
+fn name_of(data, start: number, count: number) -> string {
+  let text = bytes_text(bytes_slice(data, start, start + count));
+  if (is_err(text)) {
+    return "";
+  }
+  return unwrap(text);
+}
+
+export fn unzip_part(data, wanted: string) -> result<any> {
+  let codes = bytes_codes(data);
+  let end = find_back(codes, [80, 75, 5, 6], len(codes) - 22);
+  if (end < 0) {
+    return err("that file is not a zip archive");
+  }
+  let count = uint_at(codes, end + 10, 2);
+  let cursor = uint_at(codes, end + 16, 4);
+  for (n in 0..count) {
+    if (uint_at(codes, cursor, 4) != 33639248) {
+      return err("the archive index is broken");
+    }
+    let method = uint_at(codes, cursor + 10, 2);
+    let packed = uint_at(codes, cursor + 20, 4);
+    let name_length = uint_at(codes, cursor + 28, 2);
+    let extra_length = uint_at(codes, cursor + 30, 2);
+    let comment_length = uint_at(codes, cursor + 32, 2);
+    let local = uint_at(codes, cursor + 42, 4);
+    let name = name_of(data, cursor + 46, name_length);
+    if (name == wanted) {
+      let local_name = uint_at(codes, local + 26, 2);
+      let local_extra = uint_at(codes, local + 28, 2);
+      let start = local + 30 + local_name + local_extra;
+      let raw = slice_bytes(data, start, packed);
+      if (method == 0) {
+        return ok(raw);
+      }
+      let flat = inflate(raw);
+      if (is_err(flat)) {
+        return err("the part " + wanted + " would not open");
+      }
+      return flat;
+    }
+    cursor = cursor + 46 + name_length + extra_length + comment_length;
+  }
+  return err("there is no " + wanted + " in that file");
+}
+
+fn xml_text(xml: string) -> string {
+  let parts = [];
+  let i = 0;
+  while (i < len(xml)) {
+    let letter = xml[i];
+    if (letter == "<") {
+      let close = i;
+      while (close < len(xml) and xml[close] != ">") {
+        close = close + 1;
+      }
+      let tag = slice(xml, i, close);
+      if (tag == "<w:p" or starts_with(tag, "<w:p ")) {
+        push(parts, "\n");
+      }
+      if (tag == "<w:tab" or starts_with(tag, "<w:tab ")) {
+        push(parts, " ");
+      }
+      if (tag == "<w:br" or starts_with(tag, "<w:br ")) {
+        push(parts, "\n");
+      }
+      i = close + 1;
+      continue;
+    }
+    push(parts, letter);
+    i = i + 1;
+  }
+  let out = join(parts, "");
+  out = replace(out, "&amp;", "&");
+  out = replace(out, "&lt;", "<");
+  out = replace(out, "&gt;", ">");
+  out = replace(out, "&quot;", "\"");
+  out = replace(out, "&apos;", "'");
+  return out;
+}
+
+export fn text_from_docx(data) -> result<string> {
+  let part = unzip_part(data, "word/document.xml");
+  if (is_err(part)) {
+    return err(error_of(part));
+  }
+  let xml = bytes_text(unwrap(part));
+  if (is_err(xml)) {
+    return err("the document text is not readable as text");
+  }
+  return ok(xml_text(unwrap(xml)));
+}
+
+fn read_string(content: string, start: number) -> map<any> {
+  let parts = [];
+  let i = start + 1;
+  let depth = 1;
+  while (i < len(content)) {
+    let letter = content[i];
+    if (letter == "\\") {
+      let next = content[i + 1];
+      if (next == "n" or next == "r" or next == "t") {
+        push(parts, " ");
+      } else {
+        push(parts, next);
+      }
+      i = i + 2;
+      continue;
+    }
+    if (letter == "(") {
+      depth = depth + 1;
+      push(parts, letter);
+      i = i + 1;
+      continue;
+    }
+    if (letter == ")") {
+      depth = depth - 1;
+      if (depth == 0) {
+        return { text: join(parts, ""), next: i + 1 };
+      }
+      push(parts, letter);
+      i = i + 1;
+      continue;
+    }
+    push(parts, letter);
+    i = i + 1;
+  }
+  return { text: join(parts, ""), next: i };
+}
+
+let letters = {};
+
+fn build_letters() {
+  let table = {};
+  let source = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz*'";
+  for (i in 0..len(source)) {
+    table[source[i]] = true;
+  }
+  return table;
+}
+
+fn is_letter(letter: string) -> boolean {
+  if (len(keys(letters)) == 0) {
+    letters = build_letters();
+  }
+  return has(letters, letter);
+}
+
+export fn content_text(content: string) -> string {
+  let parts = [];
+  let i = 0;
+  while (i < len(content)) {
+    let letter = content[i];
+    if (letter == "(") {
+      let piece = read_string(content, i);
+      push(parts, piece.text);
+      i = piece.next;
+      continue;
+    }
+    if (is_letter(letter)) {
+      let start = i;
+      while (i < len(content) and is_letter(content[i])) {
+        i = i + 1;
+      }
+      let word = slice(content, start, i);
+      if (word == "Td" or word == "TD" or word == "T*" or word == "Tm" or word == "TL" or word == "ET") {
+        push(parts, "\n");
+      }
+      if (word == "TJ") {
+        push(parts, " ");
+      }
+      continue;
+    }
+    i = i + 1;
+  }
+  return join(parts, "");
+}
+
+export fn text_from_pdf(data) -> result<string> {
+  let codes = bytes_codes(data);
+  let pages = [];
+  let cursor = 0;
+  let found = 0;
+  while (true) {
+    let start = find_from(codes, [115, 116, 114, 101, 97, 109], cursor);
+    if (start < 0) {
+      break;
+    }
+    let body = start + 6;
+    if (byte_at(codes, body) == 13) {
+      body = body + 1;
+    }
+    if (byte_at(codes, body) == 10) {
+      body = body + 1;
+    }
+    let stop = find_from(codes, [101, 110, 100, 115, 116, 114, 101, 97, 109], body);
+    if (stop < 0) {
+      break;
+    }
+    let raw = slice_bytes(data, body, stop - body);
+    cursor = stop + 9;
+    let flat = inflate(raw);
+    let piece: any = nil;
+    if (is_ok(flat)) {
+      piece = bytes_text(unwrap(flat));
+    }
+    if (piece == nil or is_err(piece)) {
+      piece = bytes_text(raw);
+    }
+    if (is_err(piece)) {
+      continue;
+    }
+    let body_text = unwrap(piece);
+    if (!contains(body_text, "Tj") and !contains(body_text, "TJ")) {
+      continue;
+    }
+    let text = content_text(body_text);
+    if (len(trim(text)) > 0) {
+      push(pages, text);
+      found = found + 1;
+    }
+  }
+  if (found == 0) {
+    return err("there is no readable text in that pdf");
+  }
+  return ok(join(pages, "\n"));
+}
+
+export fn text_of(name: string, data) -> result<string> {
+  let kind = kind_of(name, data);
+  if (kind == "docx") {
+    return text_from_docx(data);
+  }
+  if (kind == "pdf") {
+    return text_from_pdf(data);
+  }
+  return bytes_text(data);
+}

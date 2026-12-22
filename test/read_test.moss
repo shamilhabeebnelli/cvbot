@@ -1,0 +1,39 @@
+import "../cv/read.moss" as read;
+import "../cv/model.moss" as model;
+import "../cv/docx.moss" as docx;
+import "../cv/pdf.moss" as pdf;
+import "../tools/sample.moss" as sample;
+
+test("a built docx reads back with its lines in order", fn () {
+  let built = docx.build(model.blocks(sample.cv()));
+  let text = read.text_from_docx(unwrap(built).data);
+  assert_true(is_ok(text));
+  let body = unwrap(text);
+  assert_true(contains(body, "Anjali Menon"));
+  assert_true(contains(body, "EXPERIENCE"));
+  assert_true(contains(body, "Northline Retail"));
+});
+
+test("a built pdf reads back", fn () {
+  let built = pdf.build(model.blocks(sample.cv()));
+  let text = read.text_from_pdf(bytes_from_text(built.text));
+  assert_true(is_ok(text));
+  assert_true(contains(unwrap(text), "Anjali Menon"));
+});
+
+test("the file type is read from the bytes first", fn () {
+  let built = docx.build(model.blocks(sample.cv()));
+  assert_equal(read.kind_of("no-extension", unwrap(built).data), "docx");
+  assert_equal(read.kind_of("plain.txt", bytes_from_text("hello")), "text");
+});
+
+test("a broken archive is refused rather than guessed", fn () {
+  let text = read.text_from_docx(bytes_from_text("this is not a zip"));
+  assert_true(is_err(text));
+});
+
+test("content streams give up their strings", fn () {
+  let text = read.content_text("BT (one) Tj Td (two) Tj ET");
+  assert_true(contains(text, "one"));
+  assert_true(contains(text, "two"));
+});

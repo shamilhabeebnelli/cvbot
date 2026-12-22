@@ -2,6 +2,7 @@ module main;
 
 import "./chat.moss" as chat;
 import "./flow.moss" as flow;
+import "../cv/read.moss" as read;
 
 let bot_token = env("BOT_TOKEN");
 let sessions = {};
@@ -93,12 +94,6 @@ fn on_document(token: string, chat_id: number, document) {
   if (name == nil) {
     name = "";
   }
-  let key = lower(name);
-  let readable = ends_with(key, ".txt") or ends_with(key, ".md") or ends_with(key, ".csv");
-  if (!readable) {
-    chat.send_text(token, chat_id, "I can open a .txt file. A PDF or a DOCX keeps its text packed and compressed inside, and the language I am written in has no decompressor yet, so I cannot pull the text out of one. Paste the text of the CV in a message instead, or send /new and answer the questions.");
-    return nil;
-  }
   let got = chat.get_file(token, document.file_id);
   if (is_err(got)) {
     chat.send_text(token, chat_id, "Telegram would not hand me the file: " + error_of(got));
@@ -109,9 +104,10 @@ fn on_document(token: string, chat_id: number, document) {
     chat.send_text(token, chat_id, "The download failed: " + error_of(fetched));
     return nil;
   }
-  let text = bytes_text(unwrap(fetched).body);
+  let data = unwrap(fetched).body;
+  let text = read.text_of(name, data);
   if (is_err(text)) {
-    chat.send_text(token, chat_id, "That file is not plain text, so I cannot read it. Paste the text instead.");
+    chat.send_text(token, chat_id, "I could not read the text in that file: " + error_of(text) + ". Paste the text of the CV in a message instead, or send /new and answer the questions.");
     return nil;
   }
   let state = session_for(chat_id);

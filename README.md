@@ -37,11 +37,15 @@ Paste a job description, or send the job link, before the build. The bot:
 
 It never writes a claim into the CV that you did not give it. The gap list is advice for you, not text for the file.
 
-## What it cannot do yet
+## Reading a CV you already have
 
-It cannot read a PDF or a DOCX you send it. A PDF stores its page text in compressed streams (FlateDecode) and a DOCX stores its parts in a deflated ZIP. moss has bytes and base64 now, but no decompressor, so the text inside those files cannot be pulled out. A `.txt` file works, and so does pasting the text. The bot says this in plain words when someone sends a file it cannot open.
+Send the file and the bot rebuilds it. It reads:
 
-Everything else is in place: the download, the file type check, and the parse step, which reads pasted text today.
+- a Word file (.docx): the archive is opened part by part, the document part is inflated and the paragraph markup is turned back into lines;
+- plain text (.txt, .md, .csv);
+- a PDF whose text is stored as plain strings in the content streams.
+
+A PDF that draws its text through subset fonts with hex encoded strings does not come out yet: the extractor has no font map step, so it finds no text and says so instead of guessing. The answer there is to paste the text, which costs nothing and gives the same result.
 
 ## Running it
 
@@ -62,7 +66,7 @@ The bot uses the Telegram Bot API, so a token from @BotFather is the only creden
 node ../moss/bin/moss.js test test
 ```
 
-37 cases: the CRC32 against known values, the ZIP structure, the PDF objects and cross reference offsets, word wrapping, accent folding, the text parser, the tailoring order, the layout checks, and the whole question flow from the first question to a built file.
+42 cases: the CRC32 against known values, the ZIP structure, the PDF objects and cross reference offsets, word wrapping, accent folding, the text parser, the tailoring order, the layout checks, the zip reader and the PDF text extractor, and the whole question flow from the first question to a built file.
 
 `tools/emit.moss` builds the sample CV from `tools/sample.moss` and prints it, which is how the sample files in `samples/` were made.
 

@@ -114,7 +114,7 @@ export fn on_text(state, text: string) {
   if (clean == "/old") {
     state.step = "paste";
     say(state, "Send the text of your old CV as one message. I keep what I can read and rebuild it in the safe layout.");
-    say(state, "A .txt file works. A PDF or a DOCX keeps its text compressed inside, and the language I am written in has no decompressor yet, so paste the text and the result is the same.");
+    say(state, "Send a .docx, a .txt, or paste the text. I read a Word file and plain text; a PDF only when its text is stored the simple way, so paste the text if the PDF does not come through.");
     return state;
   }
   if (clean == "/help") {
@@ -271,7 +271,7 @@ export fn on_button(state, data: string) {
   if (data == "paste") {
     state.step = "paste";
     say(state, "Send the text of your old CV as one message and I will rebuild it.");
-    say(state, "A .txt file works. A PDF or a DOCX keeps its text compressed inside, and the language I am written in has no decompressor yet, so paste the text instead.");
+    say(state, "Send a .docx, a .txt, or paste the text. I read a Word file and plain text; a PDF only when its text is stored the simple way, so paste the text if the PDF does not come through.");
     return state;
   }
   if (data == "skip") {
