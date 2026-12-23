@@ -1,12 +1,17 @@
 import "../cv/ocr.moss" as ocr;
+import "../cv/read.moss" as read;
 
-let path = args()[0];
-let name = args()[1];
+let mode = args()[0];
+let path = args()[1];
+let name = args()[2];
 let raw = read_bytes(path);
 if (is_err(raw)) {
   print json_stringify({ ok: false, error: "I could not open that file. Paste the text of the CV in a message instead, or send /new and answer the questions." });
 } else {
-  let text = ocr.text_of(name, unwrap(raw));
+  let text = read.text_of(name, unwrap(raw));
+  if (mode == "scan") {
+    text = ocr.scan_only(name, unwrap(raw));
+  }
   if (is_err(text)) {
     print json_stringify({ ok: false, error: error_of(text) });
   } else {

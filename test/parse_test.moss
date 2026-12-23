@@ -41,3 +41,15 @@ test("heading detection accepts a trailing colon and upper case", fn () {
   assert_equal(heading_of("Work Experience"), "work experience");
   assert_equal(heading_of("random line"), "");
 });
+
+test("a curriculum vitae title is not taken as the name", fn () {
+  let parsed = parse_text("CURRICULAM VITAE\nRAJESH KUMAR\nEmail: rajesh@example.com\nPROFESSIONAL EXPERIENCE\nSales Executive | Metro Electronics | Mar 2021 - Present");
+  assert_equal(parsed.cv.name, "RAJESH KUMAR");
+  assert_equal(len(parsed.cv.experience), 1);
+});
+
+test("an indian style heading still opens its section", fn () {
+  let parsed = parse_text("RAJESH KUMAR\nrajesh@example.com\nACADEMIC QUALIFICATION\nBCom | Calicut University | 2015 - 2018\nPROFESSIONAL EXPERIENCE\nSales Executive | Metro Electronics | Mar 2021 - Present");
+  assert_equal(len(parsed.cv.education), 1);
+  assert_equal(len(parsed.cv.experience), 1);
+});

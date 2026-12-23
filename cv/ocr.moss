@@ -149,6 +149,10 @@ fn better(a, b) -> map<any> {
 }
 
 
+fn read_page_once(path: string, budget: number) -> map<any> {
+  return read_image(path, "eng", "3", budget);
+}
+
 fn read_page(path: string, budget: number) -> map<any> {
   let first = read_image(path, "eng", "3", budget);
   if (first.words < min_words) {
@@ -242,7 +246,7 @@ fn from_pages(data) -> result<string> {
       blank(path);
       break;
     }
-    push(readings, read_page(path, picture_ms));
+    push(readings, read_page_once(path, picture_ms));
     blank(path);
   }
   if (len(readings) == 0) {
@@ -252,6 +256,13 @@ fn from_pages(data) -> result<string> {
     return err("That pdf took longer than a minute to read, so I stopped. Send just the page with your details, or paste the text of the CV in a message.");
   }
   return checked(join_readings(readings));
+}
+
+export fn scan_only(name: string, data) -> result<string> {
+  if (is_image(name, data)) {
+    return from_picture(data);
+  }
+  return from_pages(data);
 }
 
 export fn text_of(name: string, data) -> result<string> {

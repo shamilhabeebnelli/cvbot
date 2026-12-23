@@ -9,8 +9,26 @@ let headings = [
   "skills", "core skills", "key skills", "technical skills", "competencies",
   "projects", "personal projects", "certifications", "certificates", "courses",
   "languages", "achievements", "awards", "interests", "hobbies", "references",
-  "contact", "personal details", "declaration"
+  "contact", "personal details", "declaration",
+  "professional experience", "professional summary", "career history", "career profile",
+  "employment record", "work summary", "experience summary", "professional background",
+  "academic profile", "academic qualification", "academic qualifications",
+  "educational qualification", "educational qualifications", "education details",
+  "key strengths", "strengths", "technical expertise", "it skills", "personal information",
+  "personal profile", "objective statement", "career objective statement"
 ];
+
+let titles = ["curriculum vitae", "curriculam vitae", "curriculam vite", "resume", "my resume", "cv", "bio-data", "biodata", "bio data"];
+
+export fn is_title(line: string) -> boolean {
+  let key = lower(trim(replace(replace(line, ":", ""), ".", "")));
+  for (name in titles) {
+    if (key == name) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export fn clean_line(line: string) -> string {
   let out = trim(line);
@@ -53,20 +71,20 @@ export fn heading_of(line: string) -> string {
 }
 
 export fn section_kind(heading: string) -> string {
-  if (heading == "summary" or heading == "profile" or heading == "about" or heading == "objective" or heading == "career objective") {
-    return "summary";
-  }
-  if (heading == "experience" or heading == "work experience" or heading == "employment" or heading == "employment history" or heading == "work history") {
+  if (contains(heading, "experience") or contains(heading, "employment") or contains(heading, "career history") or contains(heading, "work history")) {
     return "experience";
   }
-  if (heading == "education" or heading == "academic" or heading == "academics" or heading == "qualifications") {
+  if (contains(heading, "education") or contains(heading, "academic") or contains(heading, "qualification")) {
     return "education";
   }
-  if (heading == "skills" or heading == "core skills" or heading == "key skills" or heading == "technical skills" or heading == "competencies") {
+  if (contains(heading, "skill") or contains(heading, "competenc") or contains(heading, "expertise")) {
     return "skills";
   }
-  if (heading == "projects" or heading == "personal projects") {
+  if (contains(heading, "project")) {
     return "projects";
+  }
+  if (contains(heading, "summary") or contains(heading, "profile") or contains(heading, "objective") or contains(heading, "about")) {
+    return "summary";
   }
   return "other";
 }
@@ -238,7 +256,9 @@ export fn parse_text(text: string) -> map<any> {
   let header = [];
   let index = 0;
   while (index < len(all) and heading_of(all[index]) == "") {
-    push(header, all[index]);
+    if (!is_title(all[index])) {
+      push(header, all[index]);
+    }
     index = index + 1;
   }
   let name_taken = false;

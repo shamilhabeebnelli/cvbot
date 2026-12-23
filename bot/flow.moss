@@ -87,6 +87,9 @@ fn prompt(state) {
   if (state.step == "proj_more") {
     ask(state, "Another project? Send it, or /done.", []);
   }
+  if (state.step == "paste_exp") {
+    ask(state, "One job per line: title | company | dates. For example, Sales Executive | Metro Electronics | Mar 2021 - Present. Send /finish when you are done.", []);
+  }
   if (state.step == "tailor") {
     ask(state, "Paste the job description, or send the job link, and I will put the skills it asks for first. Send /finish to build it as it is.", [
       { label: "Build now", data: "finish" }
@@ -212,6 +215,15 @@ export fn on_text(state, text: string) {
     }
     push(state.cv.projects, project_line(clean));
     return go(state, "proj_more");
+  }
+  if (state.step == "paste_exp") {
+    if (clean == "/finish" or clean == "/build") {
+      return finish(state);
+    }
+    state.draft = job_line(clean);
+    commit_job(state);
+    say(state, "Added. Send another job, or /finish to build it.");
+    return state;
   }
   if (state.step == "tailor") {
     if (clean == "/finish" or clean == "/build") {
@@ -391,6 +403,11 @@ fn from_paste(state, text: string) {
   if (len(parsed.notes) > 0) {
     say(state, "Gaps I found: " + join(parsed.notes, ", ") + ". You can send /finish to build what is here, or /start to answer the questions instead.");
   }
+  if (len(state.cv.experience) == 0) {
+    say(state, "I could not find your work history in that text. Send it now, one job per line: title | company | dates. Send /finish when you are done.");
+    state.step = "paste_exp";
+    return state;
+  }
   state.step = "tailor";
   return prompt(state);
 }
@@ -470,9 +487,18 @@ export fn finish(state) {
   let cv = state.cv;
   let gaps = model.missing(cv);
   if (len(gaps) > 0) {
-    say(state, "I still need the " + join(gaps, " and ") + " before I can build it. Send /start to go through it again.");
-    state.step = "start";
-    return state;
+    if (contains(join(gaps, ","), "history")) {
+      say(state, "I need your work history before I can build it. Send one job per line: title | company | dates. Send /finish when you are done.");
+      state.step = "paste_exp";
+      return state;
+    }
+    say(state, "I still need the " + join(gaps, " and ") + " before I can build it.");
+    if (contains(join(gaps, ","), "name")) {
+      state.step = "name";
+      return prompt(state);
+    }
+    state.step = "email";
+    return prompt(state);
   }
   let blocks = model.blocks(cv);
   let built = pdf.build(blocks);

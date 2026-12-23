@@ -61,3 +61,28 @@ test("html is stripped down to words", fn () {
   assert_true(contains(text, "there"));
   assert_true(!contains(text, "<"));
 });
+
+test("a pasted cv with no work history leaves a way to add it", fn () {
+  let state = flow.new_state();
+  state = flow.greet(state);
+  state = flow.on_text(state, "/old");
+  state = flow.on_text(state, "RAJESH KUMAR\nrajesh@example.com\nACADEMIC QUALIFICATION\nBCom | Calicut University | 2015 - 2018");
+  assert_equal(state.step, "paste_exp");
+  state.outbox = [];
+  state = flow.on_text(state, "Sales Executive | Metro Electronics | Mar 2021 - Present");
+  assert_equal(len(state.cv.experience), 1);
+  state = flow.on_text(state, "/finish");
+  assert_equal(len(state.files), 2);
+});
+
+test("finish asks for the history instead of sending the user back to start", fn () {
+  let state = flow.new_state();
+  state = flow.greet(state);
+  state.cv.name = "Rajesh Kumar";
+  state.cv.email = "rajesh@example.com";
+  state.step = "tailor";
+  state.outbox = [];
+  state = flow.finish(state);
+  assert_equal(state.step, "paste_exp");
+  assert_true(contains(state.outbox[0].text, "work history"));
+});
