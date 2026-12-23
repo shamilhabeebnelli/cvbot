@@ -228,7 +228,7 @@ fn from_pages(data) -> result<string> {
     blank(prefix + "-" + str(n) + ".png");
   }
   let started = clock();
-  let drew = run(["pdftoppm", "-r", "300", "-png", "-f", "1", "-l", str(page_limit), pdf, prefix], picture_ms * 2);
+  let drew = run(["pdftoppm", "-r", "200", "-gray", "-png", "-f", "1", "-l", str(page_limit), pdf, prefix], picture_ms * 2);
   blank(pdf);
   if (is_err(drew)) {
     return err("I could not turn that pdf into pages I can read, so I cannot read the scan inside it. Paste the text of the CV in a message instead, or send /new and answer the questions.");

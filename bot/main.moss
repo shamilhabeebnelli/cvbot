@@ -174,13 +174,15 @@ fn read_child(mode: string, path: string, name: string, budget: number) -> resul
   return read_reply(done.stdout);
 }
 
+let scan_seconds = 90;
+
 fn read_within(name: string, data) -> result<string> {
   let path = "/tmp/cvbot-in-" + str(floor(clock() * 1000)) + ".bin";
   let written = write_bytes(path, data);
   if (is_err(written)) {
     return err("I could not put that file somewhere I can read it. Paste the text of the CV in a message instead, or send /new and answer the questions.");
   }
-  let quick = read_child("text", path, name, 12000);
+  let quick = read_child("text", path, name, 45000);
   if (is_ok(quick) and len(trim(unwrap(quick))) >= 120) {
     write_bytes(path, bytes_from_codes([]));
     return quick;
@@ -191,7 +193,7 @@ fn read_within(name: string, data) -> result<string> {
     return scanned;
   }
   if (error_of(scanned) == "timeout") {
-    return err("That file took longer than a minute to read, so I stopped. Paste the text of the CV in a message, or send /new and answer the questions.");
+    return err("That file took longer than " + str(scan_seconds) + " seconds to read, so I stopped. Paste the text of the CV in a message, or send /new and answer the questions.");
   }
   if (is_ok(quick)) {
     return quick;
