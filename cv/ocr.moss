@@ -55,12 +55,7 @@ fn letter_ish(letter: string) -> boolean {
     return false;
   }
   let marks = ".,;:|/\\-()[]{}<>*#@&%+=!?'\"_~^$";
-  for (i in 0..len(marks)) {
-    if (letter == marks[i]) {
-      return false;
-    }
-  }
-  return true;
+  return !contains(marks, letter);
 }
 
 fn letters_in(text: string) -> number {
