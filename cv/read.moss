@@ -608,13 +608,25 @@ fn font_pairs(text: string) -> list<any> {
   return out;
 }
 
-fn code_of(letter: string) -> number {
+let codes_by_letter = {};
+
+fn build_codes() {
+  let table = {};
   let source = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
-  let at = index_from(source, letter, 0);
-  if (at < 0) {
+  for (i in 0..len(source)) {
+    table[source[i]] = i + 32;
+  }
+  return table;
+}
+
+fn code_of(letter: string) -> number {
+  if (len(keys(codes_by_letter)) == 0) {
+    codes_by_letter = build_codes();
+  }
+  if (!has(codes_by_letter, letter)) {
     return -1;
   }
-  return at + 32;
+  return codes_by_letter[letter];
 }
 
 export fn decode_bytes(text: string, table) -> string {
